@@ -22,7 +22,7 @@ struct FieldEditorRow: View {
                 HStack {
                     Text(label).foregroundStyle(.secondary)
                     Spacer()
-                    brandBadge
+                    networkMark
                 }
             } else {
                 HStack {
@@ -80,7 +80,7 @@ struct FieldEditorRow: View {
                 }
                 valueEditor
                     .accessibilityLabel(label ?? strings("create.valueLabel"))
-                brandBadge
+                networkMark
                 Button(action: onToggleReveal) {
                     Image(systemName: revealed ? "eye.slash" : "eye")
                 }
@@ -158,12 +158,9 @@ struct FieldEditorRow: View {
         }
     }
 
-    @ViewBuilder private var brandBadge: some View {
-        if let brand = fieldCardBrand(format: field.format, value: value) {
-            Text(brand)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("editor.cardBrand")
+    @ViewBuilder private var networkMark: some View {
+        if let network = fieldCardNetwork(format: field.format, value: value) {
+            CardNetworkMark(network: network)
         }
     }
 

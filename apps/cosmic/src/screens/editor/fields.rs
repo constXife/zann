@@ -1,7 +1,7 @@
 //! Native field controls keep the value on its own full-width row.
 use super::*;
 use zann_core::FieldSection;
-use zann_ui_core::field_format::{card_brand, validate_field, FieldFormat};
+use zann_ui_core::field_format::{card_network, validate_field, FieldFormat};
 
 pub(super) fn field_row<'a>(
     index: usize,
@@ -52,8 +52,8 @@ pub(super) fn field_row<'a>(
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
         if format == FieldFormat::CardNumber {
-            if let Some(brand) = card_brand(&field.value.value) {
-                row = row.push(widget::text::caption(brand));
+            if let Some(network) = card_network(&field.value.value) {
+                row = row.push(crate::screens::card_network::mark(network));
             }
         }
         if !is_main_field {

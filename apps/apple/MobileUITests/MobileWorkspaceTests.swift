@@ -117,7 +117,7 @@ final class MobileWorkspaceTests: XCTestCase {
         XCTAssertEqual(number.value as? String, "4242 4242 4242 4242 9")
         number.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
-        XCTAssertEqual(app.staticTexts["editor.cardBrand"].label, "Visa")
+        XCTAssertEqual(app.images["cardNetwork"].label, "Visa")
         capture(app, "card-number-grouped")
         let name = app.textFields["editor.title"]
         name.tap()

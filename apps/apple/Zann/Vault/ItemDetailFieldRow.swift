@@ -67,8 +67,8 @@ struct ItemDetailFieldRow: View {
                 .accessibilityIdentifier("detail.copy.\(field.key)")
                 // The network is derived from the secret, so it shows only with it.
                 if !field.masked || revealed,
-                   let brand = fieldCardBrand(format: field.format, value: field.value) {
-                    Text(brand).font(.caption).foregroundStyle(.secondary)
+                   let network = fieldCardNetwork(format: field.format, value: field.value) {
+                    CardNetworkMark(network: network)
                 }
                 if field.masked {
                     Button(action: onToggleReveal) {
