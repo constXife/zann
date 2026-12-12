@@ -1,7 +1,10 @@
 import AVFoundation
+import OSLog
 import SwiftUI
 import Vision
 import ZannCoreKit
+
+private let scannerLog = Logger(subsystem: "com.rlyeh.zann", category: "card-scanner")
 
 /// On-device payment card scanner for iOS and iPadOS.
 ///
@@ -96,11 +99,13 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
     private let session = AVCaptureSession()
     private let processingQueue = DispatchQueue(label: "com.rlyeh.zann.card-scanner", qos: .userInitiated)
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private var geometryObservation: NSKeyValueObservation?
 
     private var lastProcessedAt: CFAbsoluteTime = 0
     private var completed = false
     private var framesWithNumber = 0
-    private var accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil)
+    private var accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil, cvv: nil)
 
     init(onScanned: @escaping (ScannedCardFfi) -> Void) {
         self.onScanned = onScanned
@@ -119,7 +124,6 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
-        updateVideoOrientation()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -130,8 +134,19 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
         }
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        geometryObservation = view.window?.windowScene?.observe(
+            \.effectiveGeometry,
+            options: [.initial, .new]
+        ) { [weak self] scene, _ in
+            self?.updateVideoOrientation(scene.effectiveGeometry.interfaceOrientation)
+        }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        geometryObservation = nil
         stopSession()
     }
 
@@ -150,12 +165,12 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
             return
         }
         session.addInput(input)
+        focusOnNearbyCard(device)
 
-        let output = AVCaptureVideoDataOutput()
-        output.alwaysDiscardsLateVideoFrames = true
-        output.setSampleBufferDelegate(self, queue: processingQueue)
-        if session.canAddOutput(output) {
-            session.addOutput(output)
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.setSampleBufferDelegate(self, queue: processingQueue)
+        if session.canAddOutput(videoOutput) {
+            session.addOutput(videoOutput)
         }
         session.commitConfiguration()
 
@@ -164,22 +179,30 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
         preview.frame = view.bounds
         view.layer.addSublayer(preview)
         previewLayer = preview
-        updateVideoOrientation()
     }
 
-    private func updateVideoOrientation() {
-        guard let connection = previewLayer?.connection,
-              let scene = view.window?.windowScene else { return }
-        let angle: CGFloat
-        switch scene.interfaceOrientation {
-        case .portrait: angle = 90
-        case .portraitUpsideDown: angle = 270
-        case .landscapeLeft: angle = 180
-        case .landscapeRight: angle = 0
-        default: angle = 90
+    /// A card fills the guide only at close range, so do not hunt through the background.
+    private func focusOnNearbyCard(_ device: AVCaptureDevice) {
+        guard device.isAutoFocusRangeRestrictionSupported else { return }
+        do {
+            try device.lockForConfiguration()
+            device.autoFocusRangeRestriction = .near
+            device.unlockForConfiguration()
+        } catch {
+            // Another app may hold the camera configuration; default focus still scans.
+            scannerLog.error("Card scanner focus setup failed: \(String(describing: error), privacy: .public)")
         }
-        if connection.isVideoRotationAngleSupported(angle) {
-            connection.videoRotationAngle = angle
+    }
+
+    /// One orientation drives both connections, so Vision always reads text the
+    /// way the preview shows it. Scene geometry also reports 180-degree turns,
+    /// which change no bounds and therefore trigger no layout pass.
+    private func updateVideoOrientation(_ interfaceOrientation: UIInterfaceOrientation) {
+        // Both enums share raw values; only `unknown` has no video counterpart.
+        guard let orientation = AVCaptureVideoOrientation(rawValue: interfaceOrientation.rawValue) else { return }
+        for connection in [previewLayer?.connection, videoOutput.connection(with: .video)].compactMap({ $0 })
+        where connection.isVideoOrientationSupported {
+            connection.videoOrientation = orientation
         }
     }
 
@@ -207,7 +230,7 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
 
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .right, options: [:])
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
         guard (try? handler.perform([request])) != nil,
               let observations = request.results else { return }
 
@@ -215,20 +238,13 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
         guard !lines.isEmpty else { return }
 
         let parsed = parseScannedCard(lines: lines)
-        if let number = parsed.number {
-            accumulated = ScannedCardFfi(
-                number: accumulated.number ?? number,
-                expiry: accumulated.expiry ?? parsed.expiry,
-                cardholder: accumulated.cardholder ?? parsed.cardholder
-            )
-            framesWithNumber += 1
-        } else {
-            accumulated = ScannedCardFfi(
-                number: accumulated.number,
-                expiry: accumulated.expiry ?? parsed.expiry,
-                cardholder: accumulated.cardholder ?? parsed.cardholder
-            )
-        }
+        if parsed.number != nil { framesWithNumber += 1 }
+        accumulated = ScannedCardFfi(
+            number: accumulated.number ?? parsed.number,
+            expiry: accumulated.expiry ?? parsed.expiry,
+            cardholder: accumulated.cardholder ?? parsed.cardholder,
+            cvv: accumulated.cvv ?? parsed.cvv
+        )
 
         // Deliver as soon as we have both number and expiry, or after 3 frames with a Luhn-valid number.
         guard accumulated.number != nil,
@@ -236,7 +252,7 @@ private final class CardScannerController: UIViewController, AVCaptureVideoDataO
 
         completed = true
         let result = accumulated
-        accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil)
+        accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil, cvv: nil)
         if session.isRunning {
             session.stopRunning()
         }
