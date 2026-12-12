@@ -419,6 +419,14 @@ pub async fn upload_item_file(
     if item.sync_status != SyncStatus::Active {
         return Err(ItemsError::NotFound);
     }
+    if let Some(service_account_id) = identity.service_account_id {
+        if !service_account_allows_path(state, service_account_id, &vault, "write", &item.path)
+            .await
+        {
+            metrics::forbidden_access(&resource);
+            return Err(ItemsError::ForbiddenNoBody);
+        }
+    }
     if item.type_id != "file_secret" {
         return Err(ItemsError::BadRequest("item_type_not_supported"));
     }
@@ -683,6 +691,13 @@ pub async fn download_item_file(
     }
     if item.sync_status != SyncStatus::Active {
         return Err(ItemsError::NotFound);
+    }
+    if let Some(service_account_id) = identity.service_account_id {
+        if !service_account_allows_path(state, service_account_id, &vault, "read", &item.path).await
+        {
+            metrics::forbidden_access(&resource);
+            return Err(ItemsError::ForbiddenNoBody);
+        }
     }
     if item.type_id != "file_secret" {
         return Err(ItemsError::BadRequest("item_type_not_supported"));
@@ -1411,36 +1426,15 @@ pub async fn list_item_versions(
     limit: Option<i64>,
 ) -> Result<Vec<ItemHistory>, ItemsError> {
     let resource = format!("vaults/{vault_id}/items/{item_id}/versions");
-    let vault = authorize_vault_access(
+    let (vault, item) = authorize_item_history_access(
         state,
         identity,
         vault_id,
-        "read",
+        item_id,
+        "read_history",
         &resource,
-        VaultScope::Items,
     )
     .await?;
-
-    let item_repo = ItemRepo::new(&state.db);
-    let item = match item_repo.get_by_id(item_id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return Err(ItemsError::NotFound),
-        Err(_) => {
-            tracing::error!(event = "item_versions_list_failed", "DB error");
-            return Err(ItemsError::DbError);
-        }
-    };
-
-    if item.vault_id != vault.id {
-        return Err(ItemsError::NotFound);
-    }
-    if let Some(service_account_id) = identity.service_account_id {
-        if !service_account_allows_path(state, service_account_id, &vault, "read", &item.path).await
-        {
-            metrics::forbidden_access(&resource);
-            return Err(ItemsError::ForbiddenNoBody);
-        }
-    }
 
     let limit = limit
         .unwrap_or(ITEM_HISTORY_LIMIT)
@@ -1474,36 +1468,15 @@ pub async fn get_item_version(
     version: i64,
 ) -> Result<ItemHistoryWithVault, ItemsError> {
     let resource = format!("vaults/{vault_id}/items/{item_id}/versions/{version}");
-    let vault = authorize_vault_access(
+    let (vault, item) = authorize_item_history_access(
         state,
         identity,
         vault_id,
-        "read",
+        item_id,
+        "read_previous",
         &resource,
-        VaultScope::Items,
     )
     .await?;
-
-    let item_repo = ItemRepo::new(&state.db);
-    let item = match item_repo.get_by_id(item_id).await {
-        Ok(Some(item)) => item,
-        Ok(None) => return Err(ItemsError::NotFound),
-        Err(_) => {
-            tracing::error!(event = "item_version_get_failed", "DB error");
-            return Err(ItemsError::DbError);
-        }
-    };
-
-    if item.vault_id != vault.id {
-        return Err(ItemsError::NotFound);
-    }
-    if let Some(service_account_id) = identity.service_account_id {
-        if !service_account_allows_path(state, service_account_id, &vault, "read", &item.path).await
-        {
-            metrics::forbidden_access(&resource);
-            return Err(ItemsError::ForbiddenNoBody);
-        }
-    }
 
     let history_repo = ItemHistoryRepo::new(&state.db);
     let history = match history_repo.get_by_item_version(item.id, version).await {
@@ -1863,4 +1836,99 @@ async fn authorize_vault_access(
     }
 
     Ok(vault)
+}
+
+async fn authorize_item_history_access(
+    state: &AppState,
+    identity: &Identity,
+    vault_id: &str,
+    item_id: Uuid,
+    action: &str,
+    resource: &str,
+) -> Result<(Vault, Item), ItemsError> {
+    let vault_repo = VaultRepo::new(&state.db);
+    let vault = match find_vault(&vault_repo, vault_id).await {
+        Ok(Some(vault)) => vault,
+        Ok(None) => return Err(ItemsError::NotFound),
+        Err(_) => {
+            tracing::error!(event = "vault_access_failed", "DB error");
+            return Err(ItemsError::DbError);
+        }
+    };
+
+    if let Some(service_account_id) = identity.service_account_id {
+        if vault.kind != zann_core::VaultKind::Shared
+            || vault.encryption_type != VaultEncryptionType::Server
+        {
+            metrics::forbidden_access(resource);
+            return Err(ItemsError::ForbiddenNoBody);
+        }
+        let item_repo = ItemRepo::new(&state.db);
+        let item = match item_repo.get_by_id(item_id).await {
+            Ok(Some(item)) => item,
+            Ok(None) => return Err(ItemsError::NotFound),
+            Err(_) => {
+                tracing::error!(event = "item_history_lookup_failed", "DB error");
+                return Err(ItemsError::DbError);
+            }
+        };
+        if item.vault_id != vault.id {
+            return Err(ItemsError::NotFound);
+        }
+        if !service_account_allows_path(state, service_account_id, &vault, action, &item.path).await
+        {
+            metrics::forbidden_access(resource);
+            return Err(ItemsError::ForbiddenNoBody);
+        }
+        return Ok((vault, item));
+    }
+
+    let policies = state.policy_store.get();
+    match policies.evaluate(identity, action, resource) {
+        PolicyDecision::Allow => {}
+        PolicyDecision::Deny => {
+            metrics::forbidden_access(resource);
+            tracing::warn!(
+                event = "forbidden",
+                action = action,
+                resource = %resource,
+                "Access denied"
+            );
+            return Err(ItemsError::ForbiddenNoBody);
+        }
+        PolicyDecision::NoMatch => {
+            match vault_role_allows(state, identity, vault.id, action, VaultScope::Items).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    metrics::forbidden_access(resource);
+                    tracing::warn!(
+                        event = "forbidden",
+                        action = action,
+                        resource = %resource,
+                        "Access denied"
+                    );
+                    return Err(ItemsError::ForbiddenNoBody);
+                }
+                Err(_) => {
+                    tracing::error!(event = "vault_access_failed", "DB error");
+                    return Err(ItemsError::DbError);
+                }
+            }
+        }
+    }
+
+    let item_repo = ItemRepo::new(&state.db);
+    let item = match item_repo.get_by_id(item_id).await {
+        Ok(Some(item)) => item,
+        Ok(None) => return Err(ItemsError::NotFound),
+        Err(_) => {
+            tracing::error!(event = "item_history_lookup_failed", "DB error");
+            return Err(ItemsError::DbError);
+        }
+    };
+    if item.vault_id != vault.id {
+        return Err(ItemsError::NotFound);
+    }
+
+    Ok((vault, item))
 }

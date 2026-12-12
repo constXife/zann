@@ -1,7 +1,8 @@
 # Zann for Apple platforms
 
-SwiftUI macOS client over the Rust core. iOS and iPadOS app targets are planned;
-`ZannCoreKit` can also package the core for those platforms.
+SwiftUI client for macOS, iPhone, and iPad over the shared Rust core
+(`ZannCoreKit` / `zann-ffi`). System password and passkey autofill extensions
+(`ASCredentialProviderExtension`) are in progress.
 
 ## Prerequisites (Apple silicon)
 
