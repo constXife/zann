@@ -231,10 +231,10 @@ impl State {
                 }
             }
             Message::FieldValue(index, value) => {
-                let type_id = self.draft.type_id.clone();
-                if let Some(field) = self.draft.fields.get_mut(index) {
-                    let format = field.format_for(&type_id);
-                    field.value.value = format_live_input(format, &field.value.value, &value);
+                if let Some(field) = self.draft.fields.get(index) {
+                    let format = field.format_for(&self.draft.type_id);
+                    let value = format_live_input(format, &field.value.value, &value);
+                    self.draft.set_field_value(index, value);
                 }
             }
             Message::Multiline(index, action) => {

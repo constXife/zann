@@ -1,7 +1,7 @@
 //! Native field controls keep the value on its own full-width row.
 use super::*;
 use zann_core::FieldSection;
-use zann_ui_core::field_format::{card_network, validate_field, FieldFormat};
+use zann_ui_core::field_format::{validate_field, FieldFormat};
 
 pub(super) fn field_row<'a>(
     index: usize,
@@ -24,7 +24,11 @@ pub(super) fn field_row<'a>(
         .map(t)
         .unwrap_or_else(|| t("create.fieldValuePlaceholder"));
 
-    let value: Element<'_, Message> = if field.masked_for(type_id) {
+    let value: Element<'_, Message> = if format == FieldFormat::CardNetwork {
+        crate::screens::card_network::picker(&field.value.value, move |value| {
+            Message::FieldValue(index, value)
+        })
+    } else if field.masked_for(type_id) {
         widget::text_input::secure_input(
             placeholder,
             &field.value.value,
@@ -51,11 +55,6 @@ pub(super) fn field_row<'a>(
             .push(widget::container(widget::text::caption(label)).width(Length::Fill))
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
-        if format == FieldFormat::CardNumber {
-            if let Some(network) = card_network(&field.value.value) {
-                row = row.push(crate::screens::card_network::mark(network));
-            }
-        }
         if !is_main_field {
             row = row.push(
                 widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
