@@ -350,9 +350,13 @@ fn item_row(
                 .width(Length::Fill),
         );
     }
+    let icon: Element<'_, Message> = match item.card_network {
+        Some(network) => crate::screens::card_network::mark(network, 28.0),
+        None => item_icon(&item.type_id, row.favicon.as_ref(), 28).into(),
+    };
     widget::row::with_capacity(2)
         .height(Length::Fill)
-        .push(item_icon(&item.type_id, row.favicon.as_ref(), 28))
+        .push(icon)
         .push(text.width(Length::Fill))
         .spacing(12)
         .align_y(Alignment::Center)

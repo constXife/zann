@@ -296,6 +296,17 @@ fn field_view(
     copied: bool,
     now_year_month: (i32, u32),
 ) -> Element<'_, Message> {
+    if field.format == FieldFormat::CardNetwork && !field.masked {
+        return widget::container(
+            widget::column::with_capacity(2)
+                .push(widget::text::caption(field.label.clone()).class(brand::muted()))
+                .push(super::card_network::shown(&field.value))
+                .spacing(3),
+        )
+        .width(Length::Fill)
+        .padding([12, 16])
+        .into();
+    }
     let shown = if !active && field.masked {
         MASKED_VALUE.to_string()
     } else {
