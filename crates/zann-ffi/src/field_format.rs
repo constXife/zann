@@ -1,8 +1,8 @@
 //! Semantic field formatting, input hints, and pure soft validation over UniFFI.
 
 use zann_ui_core::field_format::{
-    copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core, validate_field,
-    FieldFormat, InputHint, ScannedCard,
+    card_brand, copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core,
+    validate_field, FieldFormat, InputHint, ScannedCard,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
@@ -95,11 +95,21 @@ pub fn format_field_copy(format: FieldFormatFfi, value: String) -> String {
     copy_value(format.into(), &value).into_owned()
 }
 
+/// The payment network recognized from a card number's leading digits; `None`
+/// for other formats and unknown prefixes. Never leaves the device.
+#[uniffi::export]
+pub fn field_card_brand(format: FieldFormatFfi, value: String) -> Option<String> {
+    matches!(format, FieldFormatFfi::CardNumber)
+        .then(|| card_brand(&value).map(str::to_string))
+        .flatten()
+}
+
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ScannedCardFfi {
     pub number: Option<String>,
     pub expiry: Option<String>,
     pub cardholder: Option<String>,
+    pub cvv: Option<String>,
 }
 
 impl std::fmt::Debug for ScannedCardFfi {
@@ -114,6 +124,7 @@ impl From<ScannedCard> for ScannedCardFfi {
             number: card.number,
             expiry: card.expiry,
             cardholder: card.cardholder,
+            cvv: card.cvv,
         }
     }
 }

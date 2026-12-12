@@ -2,7 +2,8 @@
 //!
 //! Takes raw recognized text lines from a platform camera/OCR adapter (e.g.
 //! Apple Vision) and extracts a Luhn-validated card number, the latest
-//! `MM/YY` expiry date, and a likely cardholder name.
+//! `MM/YY` expiry date, a likely cardholder name and a security code printed
+//! next to its label.
 
 use std::fmt;
 
@@ -15,6 +16,7 @@ pub struct ScannedCard {
     pub number: Option<String>,
     pub expiry: Option<String>,
     pub cardholder: Option<String>,
+    pub cvv: Option<String>,
 }
 
 impl fmt::Debug for ScannedCard {
@@ -85,6 +87,7 @@ pub fn parse_scanned_card(lines: &[String]) -> ScannedCard {
         number: extract_card_number(lines),
         expiry: extract_latest_expiry(lines),
         cardholder: extract_cardholder(lines),
+        cvv: extract_labeled_cvv(lines),
     }
 }
 
@@ -125,36 +128,40 @@ fn extract_card_number(lines: &[String]) -> Option<String> {
     None
 }
 
+/// Finds a card number among the digit groups of one line. Groups separated only
+/// by spaces or dashes may also hold an expiry or CVV printed next to the number,
+/// so a run that is not a number as a whole is searched group by group.
 fn extract_number_from_text(text: &str) -> Option<String> {
-    // Strip spaces/dashes within contiguous digit-separator runs.
-    let mut digits = String::new();
-    let mut best: Option<String> = None;
-
-    let check = |buf: &str, best: &mut Option<String>| {
-        if (13..=19).contains(&buf.len()) && luhn_valid(buf) {
-            let prefer = best.as_ref().is_none_or(|prev| {
-                let prev_standard = prev.len() == 16 || prev.len() == 15;
-                let cur_standard = buf.len() == 16 || buf.len() == 15;
-                cur_standard && !prev_standard
-            });
-            if prefer {
-                *best = Some(buf.to_string());
+    let valid = |digits: &String| (13..=19).contains(&digits.len()) && luhn_valid(digits);
+    let mut candidates = Vec::new();
+    for run in text.split(|c: char| !(c.is_ascii_digit() || c == ' ' || c == '-')) {
+        let groups: Vec<&str> = run
+            .split([' ', '-'])
+            .filter(|group| !group.is_empty())
+            .collect();
+        let whole = groups.concat();
+        if valid(&whole) {
+            candidates.push(whole);
+            continue;
+        }
+        for start in 0..groups.len() {
+            let mut digits = String::new();
+            for group in &groups[start..] {
+                digits.push_str(group);
+                if digits.len() > 19 {
+                    break;
+                }
+                if valid(&digits) {
+                    candidates.push(digits.clone());
+                }
             }
         }
-    };
-
-    for ch in text.chars() {
-        if ch.is_ascii_digit() {
-            digits.push(ch);
-        } else if ch == ' ' || ch == '-' {
-            continue;
-        } else {
-            check(&digits, &mut best);
-            digits.clear();
-        }
     }
-    check(&digits, &mut best);
-    best
+    let standard = candidates
+        .iter()
+        .position(|digits| matches!(digits.len(), 15 | 16))
+        .unwrap_or(0);
+    (!candidates.is_empty()).then(|| candidates.swap_remove(standard))
 }
 
 fn extract_latest_expiry(lines: &[String]) -> Option<String> {
@@ -203,6 +210,44 @@ fn extract_latest_expiry(lines: &[String]) -> Option<String> {
     }
 
     best.map(|(year, month)| format!("{month:02}/{:02}", year.rem_euclid(100)))
+}
+
+/// Security-code labels; a bare 3-4 digit group is too ambiguous to take.
+const CVV_LABELS: &[&str] = &["CVV2", "CVC2", "CVV", "CVC", "CID"];
+
+/// Reads the 3-4 digits right after a security-code label, on the same line
+/// or, when OCR splits them, as the whole next line.
+fn extract_labeled_cvv(lines: &[String]) -> Option<String> {
+    lines.iter().enumerate().find_map(|(index, line)| {
+        let upper = line.to_ascii_uppercase();
+        let after_label = CVV_LABELS.iter().find_map(|label| {
+            upper.match_indices(label).find_map(|(start, _)| {
+                let starts_word = upper[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_ascii_alphanumeric());
+                let rest = &line[start + label.len()..];
+                (starts_word && !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+                    .then_some(rest)
+            })
+        })?;
+        let after_label = after_label.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        if after_label.is_empty() {
+            return lines
+                .get(index + 1)
+                .map(|next| next.trim())
+                .filter(|next| next.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(security_code);
+        }
+        security_code(after_label)
+    })
+}
+
+/// A leading 3-4 digit group not followed by more digits.
+fn security_code(text: &str) -> Option<String> {
+    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+    let next = text[digits.len()..].chars().next();
+    ((3..=4).contains(&digits.len()) && next.is_none_or(|c| !c.is_ascii_digit())).then_some(digits)
 }
 
 fn extract_cardholder(lines: &[String]) -> Option<String> {
@@ -285,5 +330,49 @@ mod tests {
         assert!(scanned.number.is_none());
         assert!(scanned.expiry.is_none());
         assert!(scanned.cardholder.is_none());
+    }
+
+    #[test]
+    fn finds_the_number_next_to_other_digits_on_the_same_line() {
+        for line in [
+            "4242 4242 4242 4242 05/28",
+            "05/28 4242 4242 4242 4242 123",
+            "4242424242424242 05/28 123",
+        ] {
+            let scanned = parse_scanned_card(&lines(&[line]));
+            assert_eq!(
+                scanned.number.as_deref(),
+                Some("4242424242424242"),
+                "{line}"
+            );
+            assert_eq!(scanned.expiry.as_deref(), Some("05/28"), "{line}");
+        }
+    }
+
+    #[test]
+    fn keeps_a_whole_long_number_instead_of_a_shorter_part() {
+        let scanned = parse_scanned_card(&lines(&["6304 0000 0000 0000 000"]));
+        assert_eq!(scanned.number.as_deref(), Some("6304000000000000000"));
+    }
+
+    #[test]
+    fn reads_a_security_code_only_next_to_its_label() {
+        let cases: &[(&[&str], Option<&str>)] = &[
+            (&["4242 4242 4242 4242", "05/28 CVV 123"], Some("123")),
+            (&["CVC2: 0456"], Some("0456")),
+            (&["cvv", "321"], Some("321")),
+            (&["CID 1234 AMEX"], Some("1234")),
+            (&["SERVICE 800 555 1234", "123"], None),
+            (&["CVV 12345"], None),
+            (&["CVVX 123", "ACVV 123"], None),
+            (&["CVV", "4242 4242"], None),
+        ];
+        for (raw, expected) in cases {
+            let scanned = parse_scanned_card(&lines(raw));
+            assert_eq!(scanned.cvv.as_deref(), *expected, "{raw:?}");
+        }
+        let scanned = parse_scanned_card(&lines(&["4242 4242 4242 4242 CVV 987"]));
+        assert_eq!(scanned.number.as_deref(), Some("4242424242424242"));
+        assert!(!format!("{scanned:?}").contains("987"));
     }
 }
