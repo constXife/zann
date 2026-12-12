@@ -62,7 +62,7 @@ struct ItemDetailFieldRow: View {
                     font: field.masked ? .body.monospaced() : .body,
                     singleLine: field.masked, copied: copied,
                     strings: strings, copyFeedback: copyFeedback,
-                    onCopy: { onCopy(field.value) }
+                    onCopy: { onCopy(formatFieldCopy(format: field.format, value: field.value)) }
                 )
                 .accessibilityIdentifier("detail.copy.\(field.key)")
                 if field.masked {
@@ -97,6 +97,8 @@ struct ItemDetailFieldRow: View {
     }
 
     private var shown: String {
-        field.masked && !revealed ? Self.mask : field.value
+        field.masked && !revealed
+            ? Self.mask
+            : formatFieldDisplay(format: field.format, value: field.value)
     }
 }

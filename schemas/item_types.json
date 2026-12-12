@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "types": {
+    "passkey": {
+      "subtitle": ["user_name", "rp_id"],
+      "fields": [
+        { "key": "rp_id", "kind": "text", "section": "main", "label": "fields.rp_id", "exposable": true },
+        { "key": "rp_name", "kind": "text", "section": "main", "label": "fields.rp_name", "exposable": true },
+        { "key": "user_name", "kind": "text", "section": "main", "label": "fields.user_name", "exposable": true },
+        { "key": "user_display_name", "kind": "text", "section": "main", "label": "fields.user_display_name", "exposable": true },
+        { "key": "credential_id", "kind": "secret", "format": "opaque_secret", "section": "advanced", "label": "fields.credential_id", "copyable": false, "revealable": false },
+        { "key": "user_handle", "kind": "secret", "format": "opaque_secret", "section": "advanced", "label": "fields.user_handle", "copyable": false, "revealable": false },
+        { "key": "private_key", "kind": "secret", "format": "opaque_secret", "section": "advanced", "label": "fields.private_key", "copyable": false, "revealable": false },
+        { "key": "exchange_metadata", "kind": "secret", "format": "opaque_secret", "section": "internal", "copyable": false, "revealable": false },
+        { "key": "alg", "kind": "text", "section": "advanced", "label": "fields.alg", "exposable": true, "copyable": false },
+        { "key": "created_at", "kind": "text", "section": "advanced", "label": "fields.created_at", "exposable": true, "copyable": false },
+        { "key": "discoverable", "kind": "text", "section": "advanced", "label": "fields.discoverable", "exposable": true, "copyable": false }
+      ]
+    },
+    "login": {
+      "subtitle": ["username", "url"],
+      "fields": [
+        { "key": "username", "kind": "text", "section": "main", "label": "fields.username", "exposable": true },
+        { "key": "password", "kind": "secret", "section": "main", "label": "fields.password" },
+        { "key": "url", "kind": "url", "section": "main", "label": "fields.url", "exposable": true },
+        { "key": "match_rules", "kind": "text", "section": "advanced", "label": "fields.match_rules", "never_log": true, "copyable": false },
+        { "key": "totp_secret", "kind": "otp", "section": "advanced", "label": "fields.totp_secret" },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "note": {
+      "subtitle": [],
+      "fields": [
+        { "key": "title", "kind": "text", "section": "main", "label": "fields.title", "exposable": true },
+        { "key": "text", "kind": "note", "section": "main", "label": "fields.text" }
+      ]
+    },
+    "card": {
+      "subtitle": ["bank", "cardholder"],
+      "fields": [
+        { "key": "number", "kind": "secret", "format": "card_number", "section": "main", "label": "fields.card_number" },
+        { "key": "expiry", "kind": "text", "format": "card_expiry", "section": "main", "label": "fields.expiry" },
+        { "key": "cvv", "kind": "secret", "format": "card_cvv", "section": "main", "label": "fields.cvv" },
+        { "key": "cardholder", "kind": "text", "section": "main", "label": "fields.cardholder", "exposable": true },
+        { "key": "pin", "kind": "secret", "format": "card_pin", "section": "advanced", "label": "fields.card_pin" },
+        { "key": "bank", "kind": "text", "section": "advanced", "label": "fields.bank", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "identity": {
+      "subtitle": ["email"],
+      "fields": [
+        { "key": "full_name", "kind": "text", "section": "main", "label": "fields.full_name" },
+        { "key": "email", "kind": "text", "format": "email", "section": "main", "label": "fields.email", "exposable": true },
+        { "key": "phone", "kind": "text", "format": "phone", "section": "main", "label": "fields.phone", "never_log": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "api": {
+      "subtitle": ["url"],
+      "fields": [
+        { "key": "token", "kind": "secret", "format": "token", "section": "main", "label": "fields.token" },
+        { "key": "url", "kind": "url", "section": "main", "label": "fields.url", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "kv": {
+      "subtitle": [],
+      "copyable_all": true,
+      "fields": []
+    },
+    "ssh_key": {
+      "subtitle": ["username"],
+      "fields": [
+        { "key": "private_key", "kind": "secret", "format": "opaque_secret", "section": "main", "label": "fields.private_key" },
+        { "key": "public_key", "kind": "text", "section": "main", "label": "fields.public_key", "exposable": true },
+        { "key": "passphrase", "kind": "secret", "section": "main", "label": "fields.passphrase" },
+        { "key": "username", "kind": "text", "section": "main", "label": "fields.username", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "database": {
+      "subtitle": ["host", "user"],
+      "fields": [
+        { "key": "host", "kind": "text", "section": "main", "label": "fields.host", "exposable": true },
+        { "key": "port", "kind": "text", "section": "main", "label": "fields.port", "exposable": true },
+        { "key": "user", "kind": "text", "section": "main", "label": "fields.user", "exposable": true },
+        { "key": "password", "kind": "secret", "section": "main", "label": "fields.password" },
+        { "key": "database", "kind": "text", "section": "main", "label": "fields.database", "exposable": true },
+        { "key": "driver", "kind": "text", "section": "main", "label": "fields.driver", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "cloud_iam": {
+      "subtitle": ["role", "region"],
+      "fields": [
+        { "key": "access_key", "kind": "text", "section": "main", "label": "fields.access_key", "exposable": true },
+        { "key": "secret_key", "kind": "secret", "format": "opaque_secret", "section": "main", "label": "fields.secret_key" },
+        { "key": "region", "kind": "text", "section": "main", "label": "fields.region", "exposable": true },
+        { "key": "role", "kind": "text", "section": "main", "label": "fields.role_scope", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "file_secret": {
+      "subtitle": ["filename"],
+      "fields": [
+        { "key": "file_id", "kind": "text", "section": "main", "label": "fields.file_id" },
+        { "key": "upload_state", "kind": "text", "section": "main", "label": "fields.upload_state", "copyable": false },
+        { "key": "filename", "kind": "text", "section": "main", "label": "fields.filename", "exposable": true },
+        { "key": "mime", "kind": "text", "section": "main", "label": "fields.mime", "exposable": true, "copyable": false },
+        { "key": "size", "kind": "text", "section": "main", "label": "fields.size", "exposable": true, "copyable": false },
+        { "key": "checksum", "kind": "text", "section": "main", "label": "fields.checksum" },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "server_credentials": {
+      "subtitle": ["host", "username"],
+      "fields": [
+        { "key": "host", "kind": "text", "section": "main", "label": "fields.host", "exposable": true },
+        { "key": "username", "kind": "text", "section": "main", "label": "fields.username", "exposable": true },
+        { "key": "password", "kind": "secret", "section": "main", "label": "fields.password" },
+        { "key": "protocol", "kind": "text", "section": "main", "label": "fields.protocol", "exposable": true },
+        { "key": "notes", "kind": "note", "section": "advanced", "label": "fields.notes" }
+      ]
+    },
+    "secret": {
+      "subtitle": [],
+      "fields": [
+        { "key": "value", "kind": "secret", "format": "token", "section": "main", "label": "fields.value" },
+        { "key": "policy", "kind": "text", "section": "main", "label": "fields.policy", "exposable": true, "copyable": false }
+      ]
+    }
+  }
+}

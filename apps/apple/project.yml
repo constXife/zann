@@ -73,6 +73,7 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oidc
             CFBundleURLSchemes: [$(ZANN_OIDC_CALLBACK_SCHEME)]
         NSFaceIDUsageDescription: Unlock your encrypted Zann vault with Face ID.
+        NSCameraUsageDescription: Scan payment cards on-device to fill card fields.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

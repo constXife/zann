@@ -10,7 +10,7 @@ fn one_read_projects_canonical_fields_without_exporting_payload_json() {
         .expect("initialize");
     let payload = r#"{"v":1,"typeId":"login","fields":{
         "notes":{"kind":"note","value":"line"},
-        "totp":{"kind":"otp","value":"JBSWY3DPEHPK3PXP"},
+        "totp_secret":{"kind":"otp","value":"JBSWY3DPEHPK3PXP"},
         "password":{"kind":"password","value":"hunter2"},
         "username":{"kind":"text","value":"alice"},
         "url":{"kind":"url","value":"https://example.com/"}}}"#;
@@ -33,19 +33,19 @@ fn one_read_projects_canonical_fields_without_exporting_payload_json() {
     let fields = detail.fields;
     assert_eq!(
         fields.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(),
-        ["username", "password", "totp", "url", "notes"]
+        ["username", "password", "url", "totp_secret", "notes"]
     );
     assert!(!fields[0].masked);
     assert_eq!(fields[1].value, "hunter2");
     assert!(fields[1].masked);
     assert!(fields[1].website_url.is_none());
     assert_eq!(
-        fields[3].website_url.as_deref(),
+        fields[2].website_url.as_deref(),
         Some("https://example.com/")
     );
     assert!(fields[4].multiline);
     assert!(!format!("{fields:?}").contains("hunter2"));
-    let totp = fields[2].totp.clone().expect("totp");
+    let totp = fields[3].totp.clone().expect("totp");
     assert!(!format!("{totp:?}").contains("JBSWY3DPEHPK3PXP"));
     let code = generate_totp(totp).expect("code");
     assert_eq!(code.code.len(), 6);

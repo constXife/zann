@@ -38,10 +38,7 @@ fn passkey_projection_obeys_security_profile_despite_hostile_field_metadata() {
     ));
     draft.type_id = "passkey".into();
     assert!(matches!(draft.save(), Err(DraftError::CeremonyManaged)));
-    let registry = zann_core::SecurityProfileRegistry::from_yaml(include_str!(
-        "../../../schemas/security_profiles.yaml"
-    ))
-    .unwrap();
+    let registry = zann_core::SecurityProfileRegistry::from_embedded_item_types();
     let profile = registry.profile("passkey").unwrap();
     for key in [
         "private_key",

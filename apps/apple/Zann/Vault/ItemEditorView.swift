@@ -14,6 +14,9 @@ struct ItemEditorView: View {
     /// Explicit per-field reveals; reset whenever field indices shift.
     @StateObject private var reveal = FieldRevealState()
     @State private var additionalExpanded = false
+    #if os(iOS)
+    @State private var scannerOpen = false
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -49,6 +52,18 @@ struct ItemEditorView: View {
         .onDisappear { reveal.reset() }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in reveal.reset() }
         .onChange(of: editor.fields.map { $0.key }) { _ in reveal.reset() }
+        #if os(iOS)
+        .sheet(isPresented: $scannerOpen) {
+            CardScannerView(
+                strings: strings,
+                onScanned: { card in
+                    editor.applyScannedCard(card)
+                    scannerOpen = false
+                },
+                onCancel: { scannerOpen = false }
+            )
+        }
+        #endif
     }
 
     private var heading: some View {
@@ -58,6 +73,19 @@ struct ItemEditorView: View {
 
     private var fieldList: some View {
         VStack(alignment: .leading, spacing: 16) {
+            #if os(iOS)
+            if editor.typeID == "card" {
+                Button {
+                    scannerOpen = true
+                } label: {
+                    Label(strings("create.scanCard"), systemImage: "camera.viewfinder")
+                        .frame(maxWidth: .infinity)
+                        .appleTouchTarget()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("editor.scanCard")
+            }
+            #endif
             fieldRows(editor.mainFieldIndices, labeled: true)
             if let rules = editor.matchRules {
                 Picker(strings("fields.match_rules"), selection: Binding(
@@ -78,9 +106,9 @@ struct ItemEditorView: View {
             }
             DisclosureGroup(isExpanded: $additionalExpanded) {
                 VStack(alignment: .leading, spacing: 8) {
-                    fieldRows(editor.additionalFieldIndices, labeled: false)
+                    fieldRows(editor.additionalFieldIndices, labeled: true)
                     Menu {
-                        ForEach(editor.missingMainFields, id: \.key) { definition in
+                        ForEach(editor.missingSchemaFields, id: \.key) { definition in
                             Button(strings(definition.label)) { editor.addField(definition) }
                         }
                         Button(strings("create.customFields")) { editor.addField() }

@@ -35,20 +35,25 @@ pub struct SecurityProfileRegistry {
 }
 
 impl SecurityProfileRegistry {
-    pub fn from_yaml(contents: &str) -> Result<Self, serde_yaml::Error> {
-        let file: SecurityProfilesFile = serde_yaml::from_str(contents)?;
+    #[must_use]
+    pub fn from_profiles(profiles: HashMap<String, SecurityProfile>) -> Self {
         let mut masked_by_default = HashMap::new();
-        for (type_id, profile) in &file.profiles {
+        for (type_id, profile) in &profiles {
             let mut set = HashSet::new();
             for field in &profile.ui.masked_by_default {
                 set.insert(field.to_lowercase());
             }
             masked_by_default.insert(type_id.to_string(), set);
         }
-        Ok(Self {
-            profiles: file.profiles,
+        Self {
+            profiles,
             masked_by_default,
-        })
+        }
+    }
+
+    #[must_use]
+    pub fn from_embedded_item_types() -> Self {
+        crate::item_types::item_types().security_profiles()
     }
 
     pub fn profile(&self, type_id: &str) -> Option<&SecurityProfile> {

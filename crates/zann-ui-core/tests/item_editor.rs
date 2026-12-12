@@ -113,7 +113,10 @@ fn type_changes_preserve_populated_drafts_and_templates_come_from_shared_schema(
     assert!(!draft.set_type("note".into()).unwrap());
     assert_eq!(draft.fields[0].value.value, "keep-value");
     let json = draft.payload_json().unwrap();
-    assert_eq!(project_item_fields(&json).unwrap()[0].key, "username");
+    let projected = project_item_fields(&json).unwrap();
+    assert!(projected
+        .iter()
+        .any(|field| field.key == "username" && field.value == "keep-value"));
 }
 
 #[test]

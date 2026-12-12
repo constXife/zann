@@ -1,0 +1,248 @@
+import AVFoundation
+import SwiftUI
+import Vision
+import ZannCoreKit
+
+/// On-device payment card scanner for iOS and iPadOS.
+///
+/// Video frames are processed strictly in memory via Apple Vision and discarded
+/// immediately; nothing is written to disk or Photos. Recognized lines are
+/// parsed by `zann-ui-core` (`parseScannedCard`) and returned to the open draft
+/// for manual review before saving.
+struct CardScannerView: View {
+    let strings: Strings
+    let onScanned: (ScannedCardFfi) -> Void
+    let onCancel: () -> Void
+
+    @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var cameraAvailable = AVCaptureDevice.default(for: .video) != nil
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if !cameraAvailable {
+                    statusMessage(strings("scanner.cameraUnavailable"), systemImage: "camera.fill")
+                } else if authorization == .authorized {
+                    CameraPreviewRepresentable(onScanned: onScanned)
+                        .ignoresSafeArea()
+                    guideOverlay
+                } else if authorization == .denied || authorization == .restricted {
+                    statusMessage(strings("scanner.permissionDenied"), systemImage: "lock.fill")
+                } else {
+                    ProgressView()
+                        .tint(.white)
+                        .task {
+                            let granted = await AVCaptureDevice.requestAccess(for: .video)
+                            authorization = granted ? .authorized : .denied
+                        }
+                }
+            }
+            .navigationTitle(strings("scanner.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(strings("common.cancel"), action: onCancel)
+                }
+            }
+        }
+    }
+
+    private var guideOverlay: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
+                .aspectRatio(1.586, contentMode: .fit)
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 24)
+            Text(strings("scanner.hint"))
+                .font(.callout)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.55), in: Capsule())
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func statusMessage(_ message: String, systemImage: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text(message)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+    }
+}
+
+private struct CameraPreviewRepresentable: UIViewControllerRepresentable {
+    let onScanned: (ScannedCardFfi) -> Void
+
+    func makeUIViewController(context: Context) -> CardScannerController {
+        CardScannerController(onScanned: onScanned)
+    }
+
+    func updateUIViewController(_ uiViewController: CardScannerController, context: Context) {}
+}
+
+private final class CardScannerController: UIViewController, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private let onScanned: (ScannedCardFfi) -> Void
+    private let session = AVCaptureSession()
+    private let processingQueue = DispatchQueue(label: "com.rlyeh.zann.card-scanner", qos: .userInitiated)
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+
+    private var lastProcessedAt: CFAbsoluteTime = 0
+    private var completed = false
+    private var framesWithNumber = 0
+    private var accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil)
+
+    init(onScanned: @escaping (ScannedCardFfi) -> Void) {
+        self.onScanned = onScanned
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        configureSession()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer?.frame = view.bounds
+        updateVideoOrientation()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        processingQueue.async { [weak self] in
+            guard let self, !self.completed, !self.session.isRunning else { return }
+            self.session.startRunning()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopSession()
+    }
+
+    deinit {
+        stopSession()
+    }
+
+    private func configureSession() {
+        session.beginConfiguration()
+        session.sessionPreset = .high
+
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else {
+            session.commitConfiguration()
+            return
+        }
+        session.addInput(input)
+
+        let output = AVCaptureVideoDataOutput()
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: processingQueue)
+        if session.canAddOutput(output) {
+            session.addOutput(output)
+        }
+        session.commitConfiguration()
+
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
+        preview.frame = view.bounds
+        view.layer.addSublayer(preview)
+        previewLayer = preview
+        updateVideoOrientation()
+    }
+
+    private func updateVideoOrientation() {
+        guard let connection = previewLayer?.connection,
+              let scene = view.window?.windowScene else { return }
+        let angle: CGFloat
+        switch scene.interfaceOrientation {
+        case .portrait: angle = 90
+        case .portraitUpsideDown: angle = 270
+        case .landscapeLeft: angle = 180
+        case .landscapeRight: angle = 0
+        default: angle = 90
+        }
+        if connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    private func stopSession() {
+        processingQueue.async { [session] in
+            if session.isRunning {
+                session.stopRunning()
+            }
+        }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        if completed { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastProcessedAt < 0.25 { return }
+        lastProcessedAt = now
+
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .right, options: [:])
+        guard (try? handler.perform([request])) != nil,
+              let observations = request.results else { return }
+
+        let lines = observations.compactMap { $0.topCandidates(1).first?.string }
+        guard !lines.isEmpty else { return }
+
+        let parsed = parseScannedCard(lines: lines)
+        if let number = parsed.number {
+            accumulated = ScannedCardFfi(
+                number: accumulated.number ?? number,
+                expiry: accumulated.expiry ?? parsed.expiry,
+                cardholder: accumulated.cardholder ?? parsed.cardholder
+            )
+            framesWithNumber += 1
+        } else {
+            accumulated = ScannedCardFfi(
+                number: accumulated.number,
+                expiry: accumulated.expiry ?? parsed.expiry,
+                cardholder: accumulated.cardholder ?? parsed.cardholder
+            )
+        }
+
+        // Deliver as soon as we have both number and expiry, or after 3 frames with a Luhn-valid number.
+        guard accumulated.number != nil,
+              accumulated.expiry != nil || framesWithNumber >= 3 else { return }
+
+        completed = true
+        let result = accumulated
+        accumulated = ScannedCardFfi(number: nil, expiry: nil, cardholder: nil)
+        if session.isRunning {
+            session.stopRunning()
+        }
+        DispatchQueue.main.async { [weak self] in
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self?.onScanned(result)
+        }
+    }
+}
