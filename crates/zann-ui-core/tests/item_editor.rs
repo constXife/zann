@@ -132,3 +132,30 @@ fn save_trims_the_path_and_titles_the_item_by_its_last_segment() {
     draft.path = "   ".into();
     assert!(matches!(draft.save(), Err(DraftError::Path)));
 }
+
+#[test]
+fn a_card_number_suggests_the_network_until_its_owner_chooses_another() {
+    let mut draft = ItemDraft::create("card").unwrap();
+    let number = draft.fields.iter().position(|f| f.key == "number").unwrap();
+    let network = draft
+        .fields
+        .iter()
+        .position(|f| f.key == "network")
+        .unwrap();
+    let chosen = |draft: &ItemDraft| draft.fields[network].value.value.clone();
+
+    assert!(draft.set_field_value(number, "4242".into()));
+    assert_eq!(chosen(&draft), "visa");
+    // A corrected number moves a suggested network along with it.
+    draft.set_field_value(number, "5200".into());
+    assert_eq!(chosen(&draft), "mastercard");
+    draft.set_field_value(number, "9999".into());
+    assert_eq!(chosen(&draft), "");
+
+    // A network the number did not suggest stays the owner's choice.
+    draft.set_field_value(network, "visa".into());
+    draft.set_field_value(number, "5200 1234".into());
+    assert_eq!(chosen(&draft), "visa");
+
+    assert!(!draft.set_field_value(draft.fields.len(), "4242".into()));
+}

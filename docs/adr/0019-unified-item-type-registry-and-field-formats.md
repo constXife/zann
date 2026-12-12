@@ -112,7 +112,8 @@ features do not mix in one diff.
 ### Phase 2: Semantic `FieldFormat` layer and card UX (separate change)
 
 1. **Add optional `format` to field definitions** (`password`, `token`, `card_number`,
-   `card_expiry`, `card_cvv`, `card_pin`, `email`, `phone`, `url`, `totp`, `multiline`)
+   `card_network`, `card_expiry`, `card_cvv`, `card_pin`, `email`, `phone`, `url`,
+   `totp`, `multiline`)
    and implement `zann-ui-core::field_format` (projected via `zann-ffi` to Apple):
    - **Generator eligibility:** `can_generate` derived from `format` (removes the
      password generator button from `card.number`, `card.cvv`, `card.pin`).
@@ -122,6 +123,12 @@ features do not mix in one diff.
    - **Pure soft validation (warnings, never hard-blocking save):** Luhn check for
      `card_number`, `MM/YY` / expiration check taking `now` as an explicit argument,
      digit-length check for `card_cvv` / `card_pin`.
+   - **Card network as the owner's choice:** `card.network` is a plain `card_network`
+     field in the encrypted payload (`visa`, `mastercard` or empty), never plaintext
+     item metadata, so the server stays blind to it in personal vaults. A new card
+     number refills it only while it still holds the network the old number
+     suggested (`ItemDraft::set_field_value`); lists read it as
+     `zann_core::item_card_network` and never derive it from the secret number.
    - **Input hints & editor polish:** numeric keyboard hints for iOS, one-click
      `advanced` field addition in COSMIC and Apple editors, and localized schema labels
      for standard fields in COSMIC.

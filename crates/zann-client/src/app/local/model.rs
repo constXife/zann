@@ -40,6 +40,7 @@ pub struct ItemSummary {
     pub subtitle: Option<ItemSubtitle>,
     pub search_match: Option<SearchMatch>,
     pub favicon_rgba: Option<Vec<u8>>,
+    pub card_network: Option<zann_core::CardNetwork>,
     pub deleted: bool,
 }
 

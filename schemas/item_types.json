@@ -39,6 +39,7 @@
       "subtitle": ["bank", "cardholder"],
       "fields": [
         { "key": "number", "kind": "secret", "format": "card_number", "section": "main", "label": "fields.card_number" },
+        { "key": "network", "kind": "text", "format": "card_network", "section": "main", "label": "fields.card_network", "copyable": false },
         { "key": "expiry", "kind": "text", "format": "card_expiry", "section": "main", "label": "fields.expiry" },
         { "key": "cvv", "kind": "secret", "format": "card_cvv", "section": "main", "label": "fields.cvv" },
         { "key": "cardholder", "kind": "text", "section": "main", "label": "fields.cardholder", "exposable": true },
