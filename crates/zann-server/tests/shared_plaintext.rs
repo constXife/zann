@@ -504,31 +504,34 @@ async fn vault_versions_route_enforces_history_actions_and_roles() {
     app.update_item(owner_token, vault_id, item_id, "allowed/one", "pw-2")
         .await;
 
-    let (status, _) = app
-        .send_json(
-            Method::POST,
-            &format!("/v1/vaults/{vault_id}/members"),
-            Some(owner_token),
-            json!({
-                "email": "vault-versions-readonly@example.com",
-                "role": zann_core::VaultMemberRole::Readonly.as_i32(),
-            }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED);
-
-    let (status, _) = app
-        .send_json(
-            Method::POST,
-            &format!("/v1/vaults/{vault_id}/members"),
-            Some(owner_token),
-            json!({
-                "email": "vault-versions-operator@example.com",
-                "role": zann_core::VaultMemberRole::Operator.as_i32(),
-            }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED);
+    let vault_uuid = uuid::Uuid::parse_str(vault_id).expect("vault uuid");
+    let user_repo = UserRepo::new(&app.pool);
+    let member_repo = zann_db::repo::VaultMemberRepo::new(&app.pool);
+    for (member_email, role) in [
+        (
+            "vault-versions-readonly@example.com",
+            zann_core::VaultMemberRole::Readonly,
+        ),
+        (
+            "vault-versions-operator@example.com",
+            zann_core::VaultMemberRole::Operator,
+        ),
+    ] {
+        let member_user = user_repo
+            .get_by_email(member_email)
+            .await
+            .expect("user lookup")
+            .expect("user exists");
+        member_repo
+            .create(&zann_core::VaultMember {
+                vault_id: vault_uuid,
+                user_id: member_user.id,
+                role,
+                created_at: chrono::Utc::now(),
+            })
+            .await
+            .expect("member create");
+    }
 
     // Readonly member may list history metadata, but must not read previous secret payloads.
     let (status, versions) = app
