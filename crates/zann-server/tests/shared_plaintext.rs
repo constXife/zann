@@ -472,6 +472,302 @@ async fn shared_history_respects_service_account_scopes() {
 
 #[tokio::test]
 #[cfg_attr(not(feature = "postgres-tests"), ignore = "requires TEST_DATABASE_URL")]
+async fn vault_versions_route_enforces_history_actions_and_roles() {
+    let app = TestApp::new_with_smk().await;
+    let owner_email = "vault-versions-owner@example.com";
+    let owner = app.register(owner_email, "password").await;
+    let owner_token = owner["access_token"].as_str().expect("owner token");
+
+    let readonly_user = app
+        .register("vault-versions-readonly@example.com", "password")
+        .await;
+    let readonly_token = readonly_user["access_token"]
+        .as_str()
+        .expect("readonly token");
+
+    let operator_user = app
+        .register("vault-versions-operator@example.com", "password")
+        .await;
+    let operator_token = operator_user["access_token"]
+        .as_str()
+        .expect("operator token");
+
+    let vault = app
+        .create_shared_vault(owner_token, "vault-versions-rbac")
+        .await;
+    let vault_id = vault["id"].as_str().expect("vault id");
+    let slug = vault["slug"].as_str().expect("vault slug");
+    let item = app
+        .create_item(owner_token, vault_id, "allowed/one", "pw-1")
+        .await;
+    let item_id = item["id"].as_str().expect("item id");
+    app.update_item(owner_token, vault_id, item_id, "allowed/one", "pw-2")
+        .await;
+
+    let vault_uuid = uuid::Uuid::parse_str(vault_id).expect("vault uuid");
+    let user_repo = UserRepo::new(&app.pool);
+    let member_repo = zann_db::repo::VaultMemberRepo::new(&app.pool);
+    for (member_email, role) in [
+        (
+            "vault-versions-readonly@example.com",
+            zann_core::VaultMemberRole::Readonly,
+        ),
+        (
+            "vault-versions-operator@example.com",
+            zann_core::VaultMemberRole::Operator,
+        ),
+    ] {
+        let member_user = user_repo
+            .get_by_email(member_email)
+            .await
+            .expect("user lookup")
+            .expect("user exists");
+        member_repo
+            .create(&zann_core::VaultMember {
+                vault_id: vault_uuid,
+                user_id: member_user.id,
+                role,
+                created_at: chrono::Utc::now(),
+            })
+            .await
+            .expect("member create");
+    }
+
+    // Readonly member may list history metadata, but must not read previous secret payloads.
+    let (status, versions) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions"),
+            Some(readonly_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "readonly list failed: {versions:?}");
+    let version = versions["versions"][0]["version"]
+        .as_i64()
+        .expect("version");
+
+    let (status, _) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions/{version}"),
+            Some(readonly_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Operator member may read previous secret payloads.
+    let (status, detail) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions/{version}"),
+            Some(operator_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "operator get failed: {detail:?}");
+    assert_eq!(
+        detail["payload"]["fields"]["password"]["value"].as_str(),
+        Some("pw-1")
+    );
+
+    // Plain read-scoped service account must not list or read item history.
+    let read_sa = app
+        .create_service_account(owner_email, vec![format!("{slug}/prefix:allowed:read")])
+        .await;
+    let read_sa_token = read_sa["token"].as_str().expect("read sa token");
+
+    let (status, _) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions"),
+            Some(read_sa_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions/{version}"),
+            Some(read_sa_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // read_history service account may list versions, but must not read previous payloads.
+    let history_sa = app
+        .create_service_account(
+            owner_email,
+            vec![format!("{slug}/prefix:allowed:read_history")],
+        )
+        .await;
+    let history_sa_token = history_sa["token"].as_str().expect("history sa token");
+
+    let (status, _) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions"),
+            Some(history_sa_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions/{version}"),
+            Some(history_sa_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // read_previous service account may read previous payloads.
+    let previous_sa = app
+        .create_service_account(
+            owner_email,
+            vec![format!("{slug}/prefix:allowed:read_previous")],
+        )
+        .await;
+    let previous_sa_token = previous_sa["token"].as_str().expect("previous sa token");
+
+    let (status, detail) = app
+        .get_json(
+            &format!("/v1/vaults/{vault_id}/items/{item_id}/versions/{version}"),
+            Some(previous_sa_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "previous SA get failed: {detail:?}");
+    assert_eq!(
+        detail["payload"]["fields"]["password"]["value"].as_str(),
+        Some("pw-1")
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(not(feature = "postgres-tests"), ignore = "requires TEST_DATABASE_URL")]
+async fn download_item_file_enforces_service_account_prefix() {
+    let app = TestApp::new_with_smk().await;
+    let email = "shared-file-prefix@example.com";
+    let user = app.register(email, "password").await;
+    let token = user["access_token"].as_str().expect("token");
+
+    let vault = app.create_shared_vault(token, "shared-file-prefix").await;
+    let vault_id = vault["id"].as_str().expect("vault id");
+    let slug = vault["slug"].as_str().expect("vault slug");
+
+    let allowed_file_id = uuid::Uuid::now_v7().to_string();
+    let other_file_id = uuid::Uuid::now_v7().to_string();
+    let create_file_item = |path: &str, file_id: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        json!({
+            "path": path,
+            "name": name,
+            "type_id": "file_secret",
+            "payload": {
+                "v": 1,
+                "typeId": "file_secret",
+                "fields": {},
+                "extra": {
+                    "file_id": file_id,
+                    "upload_state": "pending",
+                    "filename": "secret.bin",
+                    "mime": "application/octet-stream"
+                }
+            }
+        })
+    };
+
+    let (status, allowed_item) = app
+        .send_json(
+            Method::POST,
+            &format!("/v1/vaults/{vault_id}/items"),
+            Some(token),
+            create_file_item("allowed/config", &allowed_file_id),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "allowed file item: {allowed_item:?}"
+    );
+    let allowed_item_id = allowed_item["id"].as_str().expect("allowed item id");
+
+    let (status, other_item) = app
+        .send_json(
+            Method::POST,
+            &format!("/v1/vaults/{vault_id}/items"),
+            Some(token),
+            create_file_item("other/payroll", &other_file_id),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "other file item: {other_item:?}"
+    );
+    let other_item_id = other_item["id"].as_str().expect("other item id");
+
+    for (item_id, file_id, content) in [
+        (
+            allowed_item_id,
+            allowed_file_id.as_str(),
+            b"allowed-bytes".as_slice(),
+        ),
+        (
+            other_item_id,
+            other_file_id.as_str(),
+            b"other-bytes".as_slice(),
+        ),
+    ] {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!(
+                "/v1/vaults/{vault_id}/items/{item_id}/file?representation=plain&file_id={file_id}"
+            ))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/octet-stream")
+            .body(Body::from(content.to_vec()))
+            .expect("upload request");
+        let resp = app.app.clone().oneshot(req).await.expect("upload response");
+        assert_eq!(resp.status(), StatusCode::OK, "upload failed for {item_id}");
+    }
+
+    let sa = app
+        .create_service_account(email, vec![format!("{slug}/prefix:allowed:read")])
+        .await;
+    let sa_token = sa["token"].as_str().expect("sa token");
+
+    let allowed_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/v1/vaults/{vault_id}/items/{allowed_item_id}/file?representation=plain"
+        ))
+        .header("authorization", format!("Bearer {sa_token}"))
+        .body(Body::empty())
+        .expect("allowed download req");
+    let allowed_resp = app
+        .app
+        .clone()
+        .oneshot(allowed_req)
+        .await
+        .expect("allowed download resp");
+    assert_eq!(allowed_resp.status(), StatusCode::OK);
+    let body = to_bytes(allowed_resp.into_body(), usize::MAX)
+        .await
+        .expect("allowed body");
+    assert_eq!(body.as_ref(), b"allowed-bytes");
+
+    let other_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/v1/vaults/{vault_id}/items/{other_item_id}/file?representation=plain"
+        ))
+        .header("authorization", format!("Bearer {sa_token}"))
+        .body(Body::empty())
+        .expect("other download req");
+    let other_resp = app
+        .app
+        .clone()
+        .oneshot(other_req)
+        .await
+        .expect("other download resp");
+    assert_eq!(other_resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+#[cfg_attr(not(feature = "postgres-tests"), ignore = "requires TEST_DATABASE_URL")]
 async fn shared_list_enforces_service_account_prefix() {
     let app = TestApp::new_with_smk().await;
     let email = "shared-scope@example.com";

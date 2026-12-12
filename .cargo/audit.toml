@@ -29,4 +29,16 @@ ignore = [
   # Remove once a patched `rsa` ships, or revisit if any Zann code or the
   # WebAuthn stack starts using an RSA private key.
   "RUSTSEC-2023-0071",
+  # RUSTSEC-2026-0620 - `curve25519-dalek` < 5.1.0 has an arithmetic bug in the
+  # AVX-512 SIMD backend. `snow` 0.10.3 already pulls `curve25519-dalek` 5.1.0,
+  # while `ed25519-dalek` 2.x and the latest stable `spake2` 0.4.0 still pin
+  # `curve25519-dalek` 4.x.
+  #
+  # The affected AVX-512 backend is not enabled in Zann's Cargo, Nix, or CI
+  # builds (requires explicit `curve25519_dalek_backend="simd"` with AVX-512
+  # target features). Default builds use the u64/u32 backend.
+  #
+  # Remove once `ed25519-dalek` and a stable `spake2` release accept
+  # `curve25519-dalek` >= 5.1.0.
+  "RUSTSEC-2026-0620",
 ]

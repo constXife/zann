@@ -1,243 +1,165 @@
 # Zann
 
-Self-hosted password manager for individuals and small teams.
+Self-hosted password and secrets manager for individuals, small teams, and automated infrastructure — built on a shared Rust core with thin native clients.
 
-> **Pet Project Notice**
->
-> This project:
-> - Is a pet project for experiments
-> - Has a codebase written with LLM assistance
-> - **Has not passed a security audit**
-> - **Is not recommended for production**
->
-> Use at your own risk for testing and learning.
-
-## Native clients
-
-COSMIC on Linux, showing the synthetic offline demo vault:
+> **Experimental (Pre-GA):** Zann is a pet project built with LLM assistance. It **has not undergone an independent security audit** and is **not recommended for production**. Until `v0.Y`, APIs, CLI flags, and config formats may change without backward compatibility.
 
 ![Zann COSMIC client with sidebar categories and synthetic login and key/value items](docs/screenshots/cosmic.png)
 
-Build guides: [Linux (COSMIC)](apps/cosmic/README.md) · [macOS (SwiftUI)](apps/apple/README.md).
+*COSMIC desktop client on Linux showing the synthetic offline demo vault.*
 
-## Features
+## Why Zann?
 
-- **Client-side encryption** - personal vaults are encrypted on the client
-- **Shared vaults** - shared vaults for small teams
-- **CI/CD CLI** - service account tokens, server fingerprint pinning
-- **Native clients** - COSMIC on Linux and SwiftUI on macOS, with server-connected setup and encrypted offline replicas
-- **Hybrid auth** - OIDC + built-in authentication
+Most setups split human credentials and infrastructure secrets across separate tools. Zann keeps both in one self-hosted server with explicit trust boundaries:
 
-## Stability
+| Plane | Who it's for | Encryption & trust model |
+|---|---|---|
+| **Personal vaults** | Individuals | **Client-side E2EE** (Argon2id + ChaCha20-Poly1305). The server stores opaque ciphertext and never sees plaintext or personal keys. |
+| **Shared vaults** | Small teams | **Server-side encryption** (`ZANN_SMK`) with vault roles and group access control. |
+| **Machine secrets** | CI/CD & NixOS | Scoped **service account tokens**, prefix-based ACLs, server fingerprint pinning, and fail-closed runtime delivery. |
 
-**Current status:** experimental. Until **v0.Y** (refactor milestone), the API,
-CLI, and config format may change without backward compatibility.
+Server threat model and trust boundaries: [crates/zann-server/SECURITY.md](crates/zann-server/SECURITY.md).
 
-### Policy starts at v0.Y
+## Clients & platform status
 
-After the refactor milestone, we will publish a stability policy and follow it
-for:
-- API compatibility
-- Config format migrations
-- Client/server version support windows
+All clients share one Rust core (`zann-core`, `zann-crypto`, `zann-client`, `zann-ui-core`, `zann-flows`) for cryptography, sync, validation, and policy. Shells own only native UI and OS integration.
 
-### Breaking changes (pre-policy phase)
+| Client | Stack | Status | Guide |
+|---|---|---|---|
+| **Linux** | COSMIC (`libcosmic` / Iced) | Active — desktop app, offline replicas, passkey account login & recovery, local browser daemon | [apps/cosmic/README.md](apps/cosmic/README.md) |
+| **Apple** | SwiftUI + UniFFI (`ZannCoreKit`) | Active — macOS, iPhone & iPad apps with Keychain integration and offline replicas *(system autofill extension in progress)* | [apps/apple/README.md](apps/apple/README.md) |
+| **Browser** | Chromium MV3 + Rust WASM | Active — opt-in login autofill, site icons, and passkey registration/assertions via authenticated local daemon | [docs/chromium-extension.md](docs/chromium-extension.md) |
+| **CLI** | Rust (`zann`) | Active — server-oriented CLI for automation, CI/CD, and NixOS/systemd secret delivery | [docs/CLI.md](docs/CLI.md) |
+| **Server** | Rust (Axum + PostgreSQL) | Active — sync API, shared vaults, OIDC + built-in + passkey auth, service accounts | [docs/INSTALL.md](docs/INSTALL.md) |
 
-- May happen without migration steps
-- Are marked in pull request titles and descriptions
+*Native clients and the CLI are currently built from source; prebuilt release binaries and Windows/Android shells are planned.*
+
+## Key features
+
+### For people
+- **Encrypted offline replicas** — unlock, search, edit, export, snapshot, and verify offline; changes queue and sync when back online.
+- **Passkeys** — store syncable website passkeys (with CXF / Bitwarden / KeePassXC exchange), plus passkey sign-in and resumable recovery for your Zann account.
+- **Browser autofill** — Chromium extension paired with the desktop app over a Noise-encrypted local IPC channel (no vault keys or plaintext cached in the browser).
+- **Multi-account & hardware unlock** — multiple account replicas per server, independent device unlock password, OS keystore, and FIDO2 `hmac-secret` hardware keys.
+- **Portable encrypted backups** — streaming multi-recipient encrypted archives, plus fresh-confirmation guards on plaintext exports.
+- **Everyday essentials** — TOTP codes, password & EFF-wordlist passphrase generator, item history, folders, favorites, tags, and trash.
+
+### For teams & DevOps
+- **Shared team vaults** — server-encrypted shared vaults with role-based access and change history.
+- **Flexible auth** — OIDC, built-in password auth, and passkey account access.
+- **CI/CD CLI** — service account tokens (via `--token-file` or `ZANN_SERVICE_TOKEN`, never CLI argv), prefix-scoped permissions, and server fingerprint pinning.
+- **NixOS / systemd delivery** — generation-consistent credential materialization with fail-closed semantics ([docs/NixOS-Delivery.md](docs/NixOS-Delivery.md)).
 
 ## Quick start
 
-For a server-free Linux UI preview, use the [offline demo fixture](apps/cosmic/README.md#offline-ui-preview-no-server).
-For normal setup, start a server first:
+Want to explore the Linux UI without starting a server? Use the [offline demo fixture](apps/cosmic/README.md#offline-ui-preview-no-server).
 
-### 1. Start a server
-
-The bundled `compose.yaml` is a local development quickstart, not a production
-setup. For real self-hosting start from `config/config.example.yaml` and supply
-your own secrets.
+### 1. Start a local server
 
 ```bash
-# Clone the repo
 git clone https://github.com/constXife/zann
 cd zann
 
-# Generate .env with private permissions and random peppers, then build and start
+# Generates a private 0600 .env with random peppers, builds, migrates, and starts on :8080
 ./scripts/dev-up.sh
-# Or, with just installed: just dev-up
-
-# The server is available at http://localhost:8080
+# Or with just / Podman: `just dev-up` or `./scripts/dev-up.sh podman`
 ```
 
-Requires Docker Engine / Docker Desktop with Compose, Bash and OpenSSL. For
-Podman with a Compose provider, use `just dev-up podman` or
-`./scripts/dev-up.sh podman`. Subsequent starts reuse `.env`; it stays `0600`
-and gitignored. Once `.env` exists, `docker compose up -d` also works directly.
+Requires Docker (or Podman) with Compose, Bash, and OpenSSL. For production self-hosting, backup volumes, and `config/config.example.yaml`, see the [Install Guide](docs/INSTALL.md).
 
-PostgreSQL lives in the `zann_pgdata` named volume. The shared-vault master key
-(`/data/smk`) and server identity (`/data/identity-key`) are generated in the
-`zann_data` named volume, writable by the image's nonroot user. Back up both
-volumes and `.env`; see [backup instructions](docs/INSTALL.md#local-dev-backups).
-If upgrading an existing checkout using `./data`, copy its keys into `zann_data`
-before starting the new stack; existing bind-mount data is not moved automatically.
+### 2. Build and run a client
 
-### 2. Build and run a native client
+- **Linux (COSMIC)** — via Nix (`nix build .#zann-cosmic && ./result/bin/zann-cosmic`) or from source ([apps/cosmic/README.md](apps/cosmic/README.md)).
+- **macOS / iOS / iPadOS (SwiftUI)** — `just macos-install` on Apple silicon, or XcodeGen build ([apps/apple/README.md](apps/apple/README.md)).
+- **Chromium extension** — build WASM + native messaging host and pair with the desktop app ([docs/chromium-extension.md](docs/chromium-extension.md)).
 
-- [COSMIC on Linux](apps/cosmic/README.md): Nix package or a source build with
-  documented Ubuntu/Debian, Fedora and Arch dependencies.
-- [SwiftUI on macOS](apps/apple/README.md): Apple silicon, Xcode, Rust, `jq`
-  and XcodeGen. Local builds need only the macOS SDK; iOS packaging is opt-in.
+### 3. Connect and sync
 
-On Linux with Nix, from the repository root:
+1. Connect the client to `http://localhost:8080` (or your server URL).
+2. Sign in or register, then set up your device unlock password and personal vault.
+3. Complete the initial sync — after that, day-to-day reading, searching, and editing work offline too.
+
+*(Upgrading from an old standalone local-only vault? See [docs/migrations/server-first-clients.md](docs/migrations/server-first-clients.md).)*
+
+## DevOps & CI/CD example
 
 ```bash
-nix build .#zann-cosmic
-./result/bin/zann-cosmic
+# 1) Create a prefix-scoped service account token on the server
+zann-server token create ci-prod infra:/
+
+# 2) Configure a CLI context in CI (pass the token via file or ZANN_SERVICE_TOKEN)
+zann config set-context ci \
+  --addr https://zann.example.com \
+  --token-file /run/secrets/zann-service-account-token \
+  --vault infra
+
+# 3) Fetch a machine secret
+zann secret get services/api/key --vault infra
 ```
 
-### 3. Connect and create your vault
-
-Connect to `http://localhost:8080` (or your existing server), sign in or register,
-then create/unlock your personal vault with its master password and complete the
-first sync.
-
-After that, unlock, read, search, edit, export, snapshot and verify work offline.
-Edits stay pending until the server confirms them. Forgetting a connection keeps
-its encrypted cache and unsent changes; reconnect to resume syncing.
-Standalone serverless vault creation is no longer supported. Before upgrading an
-old local-only vault, see [the cutover guide](docs/migrations/server-first-clients.md).
-
-Native clients are currently built from source; this repository does not yet
-publish GUI installers or a CLI binary release workflow. Windows GUI support is
-planned. Full setup instructions: [Install Guide](docs/INSTALL.md).
-
-## System requirements (server)
-
-- Minimum (dev / low-load): 1 vCPU, 128 MB RAM
-- Recommended (sustained load): 2 vCPU, 512 MB RAM
-- Actual requirements depend on RPS, vault size, and cache policy
+See [Machine Secrets](docs/Machine-Secrets.md) and [NixOS Secret Delivery](docs/NixOS-Delivery.md) for the full operating model.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Clients"]
-        Desktop["Native clients<br/>Linux / macOS"]
-        CLI["CLI Client<br/>CI/CD ready"]
+    subgraph Native["Native Clients (Shared Rust Core)"]
+        COSMIC["Linux (COSMIC)"]
+        Apple["Apple (macOS / iOS / iPadOS)"]
     end
 
+    Browser["Chromium Extension<br/>(MV3 + WASM)"]
+    CLI["CLI (zann)<br/>CI/CD & NixOS"]
     Server["Zann Server<br/>(Axum + PostgreSQL)"]
 
-    Desktop -->|setup and sync| Server
-    CLI -->|required| Server
+    Browser -->|Noise-encrypted local IPC| Native
+    Native -->|sync & auth| Server
+    CLI -->|service tokens| Server
 
     classDef clientBox fill:#3b82f6,stroke:#1d4ed8,stroke-width:2px,color:#fff
     classDef serverBox fill:#8b5cf6,stroke:#6d28d9,stroke-width:2px,color:#fff
 
-    class Desktop,CLI clientBox
+    class COSMIC,Apple,Browser,CLI clientBox
     class Server serverBox
 ```
 
-Components:
-- `zann-server` - HTTP API (Axum, PostgreSQL)
-- `zann-cli` - CLI client for Linux/macOS/CI
-- `apps/cosmic` - native Linux client (libcosmic)
-- `apps/apple` - SwiftUI macOS client over UniFFI; iOS/iPadOS planned
-- `zann-client` / `zann-client-sqlite` - shared application services and encrypted local replicas
-- `zann-ui-core` - shared presentation, editor and generator policy
-- `zann-core` / `zann-crypto` - domain models and cryptographic primitives
+Key workspace components:
+- `crates/zann-server` — HTTP API (Axum, PostgreSQL, SQLx)
+- `crates/zann-core`, `crates/zann-crypto`, `crates/zann-passkey`, `crates/zann-autofill` — domain models, cryptography, passkey ceremonies, and origin matching
+- `crates/zann-client`, `crates/zann-client-sqlite`, `crates/zann-db`, `crates/zann-keystore` — sync engine, Config v2, encrypted SQLite replicas, and OS/FIDO2 keystores
+- `crates/zann-ui-core`, `crates/zann-flows` — toolkit-neutral view models, generators, and headless state machines
+- `crates/zann-ffi`, `crates/zann-daemon`, `crates/zann-native-host`, `crates/zann-browser` — UniFFI bindings and local browser IPC bridge
+- `crates/zann-cli` — DB-free CLI for automation and secret delivery
+- `apps/cosmic`, `apps/apple`, `apps/extension` — thin native shells and Chromium extension
 
-Server threat model: [crates/zann-server/SECURITY.md](crates/zann-server/SECURITY.md) (assumptions and trust boundaries).
+Full architecture and capability ownership map: [docs/Architecture.md](docs/Architecture.md) and [docs/architecture/capabilities.md](docs/architecture/capabilities.md).
 
-## Usage overview
+## Server sizing & baseline
 
-### General
+- **Minimum (dev / low-load):** 1 vCPU, 128 MB RAM
+- **Recommended (sustained load):** 2 vCPU, 512 MB RAM
+- **Local k6 "morning sync" baseline** (~500 VUs, ~2.5k req/s): ~100 MiB RSS, 0 5xx errors ([loadtest/k6/scenarios/morning_sync.js](loadtest/k6/scenarios/morning_sync.js)).
 
-- Desktop is the primary client for people (personal vaults + shared vaults).
-- CLI is for automation and CI/CD; it is token-based and requires the server.
-- Server provides the API, shared vaults, and token issuance.
+## Stability & security notice
 
-### Desktop
+Zann is currently **Pre-GA (experimental)**.
 
-- Connect to a server for setup and sync; use encrypted vault replicas offline.
-- Recommended for interactive use and day-to-day management.
-
-### CLI (token-based)
-
-- Uses tokens issued by the server (service account tokens).
-- Provide tokens via `--token-file`, `ZANN_SERVICE_TOKEN`, or a stored context.
-- Token values are not accepted as command-line arguments.
-- Print version info with `zann version`.
-
-Example token creation and CLI setup:
-
-```bash
-# Create a service account token on the server
-zann-server token create ci-prod infra:/
-
-# Configure the CLI in your CI job
-zann config set-context ci \
-  --addr https://zann.example.com \
-  --token-file /run/secrets/zann-service-account-token \
-  --vault infra
-```
-
-### Server
-
-- Runs as the shared backend (Docker Compose or a self-hosted source build).
-- Issues tokens and enforces access scope and IP restrictions.
-
-## For DevOps and CI/CD
-
-Zann supports CI/CD integrations:
-
-- **Service account tokens** for automation
-- **Prefix-based access control** to limit access
-- **Server fingerprint pinning** to prevent MITM attacks
-- **CLI commands** like `zann secret get services/api/key --vault infra` for scripts
-- **NixOS/systemd delivery** with generation-consistent credential files
-
-Service token + CLI example:
-
-```bash
-# 1) Create a service account token on the server
-zann-server token create ci-prod infra:/
-# Mount the "token" output from your CI secret store as a private file
-
-# 2) Configure the CLI in your CI job
-zann config set-context ci \
-  --addr https://zann.example.com \
-  --token-file /run/secrets/zann-service-account-token \
-  --vault infra
-
-# 3) Fetch a machine secret value
-zann secret get services/api/key --vault infra
-```
-
-See [Machine Secrets](docs/Machine-Secrets.md) for the API and operating model,
-and [NixOS Secret Delivery](docs/NixOS-Delivery.md) for the fail-closed systemd
-adapter.
-
-## Performance baseline
-
-From a local k6 "morning sync" run (~500 VUs, ~2.5k req/s):
-- **RSS memory**: ~100 MiB
-- **Errors**: no 5xx observed
-
-CPU usage depends on workload and database performance. See [loadtest/k6/scenarios/morning_sync.js](loadtest/k6/scenarios/morning_sync.js) for the scenario.
+- **Before `v0.Y`:** breaking changes to APIs, CLI commands, and config formats may happen without backward compatibility (marked with `!` or `BREAKING CHANGE:` in PRs).
+- **Starting at `v0.Y`:** a formal stability policy will cover API compatibility, config migrations, and client/server version windows.
+- **Security:** this codebase was developed with LLM assistance and has **not** passed an external security audit. Use at your own risk for testing, learning, and non-critical workloads.
 
 ## Tech stack
 
-**Backend**: Rust, Axum, PostgreSQL, SQLx, Argon2id, ChaCha20Poly1305
-**Native clients**: Rust/libcosmic on Linux; SwiftUI + UniFFI on macOS
-**DevOps**: Docker Compose, GitHub Actions, Prometheus, OpenTelemetry
+- **Core & Server:** Rust, Axum, PostgreSQL, SQLite, SQLx, Argon2id, ChaCha20-Poly1305, Noise NK / SPAKE2
+- **Clients:** `libcosmic` (Linux), SwiftUI + UniFFI (Apple), MV3 + Rust WASM (Chromium)
+- **Ops & Observability:** Docker/Podman Compose, Nix flakes, GitHub Actions, Prometheus, OpenTelemetry
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local development instructions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local development setup, tests, and architecture checks.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE)
+MIT License — see [LICENSE](LICENSE).
 
 Copyright 2025 constXife

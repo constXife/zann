@@ -578,6 +578,8 @@ pub(crate) async fn apply_change(
                 item.checksum = checksum;
             }
 
+            let base_row_version = item.row_version;
+            let previous_updated_at = item.updated_at;
             item.version = next_item_version(item.version).map_err(contract_error)?;
             item.row_version = item
                 .row_version
@@ -603,6 +605,7 @@ pub(crate) async fn apply_change(
                   AND vault_id = $11
                   AND sync_status = $12
                   AND deleted_at IS NULL
+                  AND row_version = $15
                 ",
                 item.id,
                 item.path,
@@ -617,7 +620,8 @@ pub(crate) async fn apply_change(
                 vault_id,
                 SyncStatus::Active.as_i32(),
                 item.tags.as_ref().map(sqlx_core::types::Json),
-                item.favorite
+                item.favorite,
+                base_row_version
             )
             .execute(&mut *conn)
             .await
@@ -628,11 +632,13 @@ pub(crate) async fn apply_change(
                 });
             };
             if update_result.rows_affected() == 0 {
+                let server_updated_at =
+                    fetch_item_updated_at(conn, item.id, vault_id, previous_updated_at).await;
                 return Ok(ApplyChangeResult::Conflict(SyncPushConflict {
                     item_id: item.id.to_string(),
                     reason: "concurrent_modification",
                     server_seq: current_seq.unwrap_or(0),
-                    server_updated_at: item.updated_at.to_rfc3339(),
+                    server_updated_at,
                 }));
             }
             item_version
@@ -695,6 +701,8 @@ pub(crate) async fn apply_change(
                 item.checksum = checksum;
             }
 
+            let base_row_version = item.row_version;
+            let previous_updated_at = item.updated_at;
             item.version = next_item_version(item.version).map_err(contract_error)?;
             item.row_version = item
                 .row_version
@@ -728,6 +736,7 @@ pub(crate) async fn apply_change(
                   AND vault_id = $15
                   AND sync_status = $16
                   AND deleted_at IS NOT NULL
+                  AND row_version = $19
                 ",
                 item.id,
                 item.path,
@@ -746,7 +755,8 @@ pub(crate) async fn apply_change(
                 vault_id,
                 SyncStatus::Tombstone.as_i32(),
                 item.tags.as_ref().map(sqlx_core::types::Json),
-                item.favorite
+                item.favorite,
+                base_row_version
             )
             .execute(&mut *conn)
             .await
@@ -757,11 +767,13 @@ pub(crate) async fn apply_change(
                 });
             };
             if update_result.rows_affected() == 0 {
+                let server_updated_at =
+                    fetch_item_updated_at(conn, item.id, vault_id, previous_updated_at).await;
                 return Ok(ApplyChangeResult::Conflict(SyncPushConflict {
                     item_id: item.id.to_string(),
                     reason: "concurrent_modification",
                     server_seq: current_seq.unwrap_or(0),
-                    server_updated_at: item.updated_at.to_rfc3339(),
+                    server_updated_at,
                 }));
             }
             item_version
@@ -806,6 +818,8 @@ pub(crate) async fn apply_change(
                 db_error()
             })?;
 
+            let base_row_version = item.row_version;
+            let previous_updated_at = item.updated_at;
             item.version = next_item_version(item.version).map_err(contract_error)?;
             item.row_version = item
                 .row_version
@@ -834,6 +848,7 @@ pub(crate) async fn apply_change(
                   AND vault_id = $10
                   AND sync_status = $11
                   AND deleted_at IS NULL
+                  AND row_version = $12
                 ",
                 item.id,
                 item.version,
@@ -845,7 +860,8 @@ pub(crate) async fn apply_change(
                 item.deleted_by_device_id,
                 item.updated_at,
                 vault_id,
-                SyncStatus::Active.as_i32()
+                SyncStatus::Active.as_i32(),
+                base_row_version
             )
             .execute(&mut *conn)
             .await
@@ -856,11 +872,13 @@ pub(crate) async fn apply_change(
                 });
             };
             if update_result.rows_affected() == 0 {
+                let server_updated_at =
+                    fetch_item_updated_at(conn, item.id, vault_id, previous_updated_at).await;
                 return Ok(ApplyChangeResult::Conflict(SyncPushConflict {
                     item_id: item.id.to_string(),
                     reason: "concurrent_modification",
                     server_seq: current_seq.unwrap_or(0),
-                    server_updated_at: item.updated_at.to_rfc3339(),
+                    server_updated_at,
                 }));
             }
             item_version
@@ -950,4 +968,30 @@ pub(crate) async fn apply_change(
             deleted_at,
         },
     })
+}
+
+async fn fetch_item_updated_at(
+    conn: &mut PgConnection,
+    item_id: Uuid,
+    vault_id: Uuid,
+    fallback: chrono::DateTime<Utc>,
+) -> String {
+    match query!(
+        r"
+        SELECT updated_at
+        FROM items
+        WHERE id = $1 AND vault_id = $2
+        ",
+        item_id,
+        vault_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    {
+        Ok(Some(row)) => row
+            .try_get::<chrono::DateTime<Utc>, _>("updated_at")
+            .map(|dt| dt.to_rfc3339())
+            .unwrap_or_else(|_| fallback.to_rfc3339()),
+        _ => fallback.to_rfc3339(),
+    }
 }
