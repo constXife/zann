@@ -133,6 +133,9 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         if let expiry = card.expiry, let idx = fields.firstIndex(where: { $0.key == "expiry" }) {
             setValue(idx, expiry)
         }
+        if let cvv = card.cvv, let idx = fields.firstIndex(where: { $0.key == "cvv" }) {
+            setValue(idx, cvv)
+        }
         if let cardholder = card.cardholder,
            let idx = fields.firstIndex(where: { $0.key == "cardholder" }),
            fields[idx].value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

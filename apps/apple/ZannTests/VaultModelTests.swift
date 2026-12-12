@@ -218,10 +218,10 @@ final class VaultModelTests: XCTestCase {
         let detail = try await loadedDetail(model)
 
         XCTAssertEqual(detail.title, "GitHub")
-        XCTAssertEqual(detail.fields.map(\.key), ["username", "password", "totp", "url"])
+        XCTAssertEqual(detail.fields.map(\.key), ["username", "password", "url", "totp"])
         XCTAssertFalse(detail.fields[0].masked)
         XCTAssertTrue(detail.fields[1].masked)
-        XCTAssertNotNil(detail.fields[2].totp)
+        XCTAssertNotNil(detail.fields[3].totp)
     }
 
     func testFilteringOutTheSelectedItemClearsTheDetail() async throws {
@@ -419,12 +419,45 @@ final class VaultModelTests: XCTestCase {
         let editor = try ItemEditorModel.create(typeID: "login")
         editor.setValue(try index(of: "password", in: editor), "fixture-password")
         editor.removeField(try index(of: "url", in: editor))
-        let definition = try XCTUnwrap(editor.missingMainFields.first)
+        let definition = try XCTUnwrap(editor.missingSchemaFields.first)
         XCTAssertEqual(definition.key, "url")
         editor.addField(definition)
-        XCTAssertTrue(editor.missingMainFields.isEmpty)
+        XCTAssertEqual(editor.missingSchemaFields.map(\.key), ["totp_secret", "notes"])
         XCTAssertEqual(editor.fields[try index(of: "url", in: editor)].kind, .url)
         XCTAssertEqual(editor.fields[try index(of: "password", in: editor)].value, "fixture-password")
+    }
+
+    func testScannedCardFillsTheDraftWithoutReplacingATypedCardholder() throws {
+        let editor = try ItemEditorModel.create(typeID: "card")
+        editor.applyScannedCard(ScannedCardFfi(number: "4242424242424242", expiry: "05/28", cardholder: "JANE DOE", cvv: "123"))
+        XCTAssertEqual(editor.fields[try index(of: "number", in: editor)].value, "4242424242424242")
+        XCTAssertEqual(editor.fields[try index(of: "expiry", in: editor)].value, "05/28")
+        XCTAssertEqual(editor.fields[try index(of: "cardholder", in: editor)].value, "JANE DOE")
+        XCTAssertEqual(editor.fields[try index(of: "cvv", in: editor)].value, "123")
+
+        editor.setValue(try index(of: "cardholder", in: editor), "Typed Name")
+        editor.applyScannedCard(ScannedCardFfi(number: "5555555555554444", expiry: nil, cardholder: "JANE DOE", cvv: nil))
+        XCTAssertEqual(editor.fields[try index(of: "number", in: editor)].value, "5555555555554444")
+        XCTAssertEqual(editor.fields[try index(of: "expiry", in: editor)].value, "05/28")
+        XCTAssertEqual(editor.fields[try index(of: "cvv", in: editor)].value, "123")
+        XCTAssertEqual(editor.fields[try index(of: "cardholder", in: editor)].value, "Typed Name")
+    }
+
+    func testAScannedCardIsSavedOnceItHasAName() async throws {
+        let model = try makeModel()
+        model.startCreating(typeID: "card")
+        let editor = try XCTUnwrap(model.editor)
+        editor.applyScannedCard(ScannedCardFfi(number: "4242424242424242", expiry: "05/28", cardholder: nil, cvv: nil))
+        await model.saveEditor()
+        XCTAssertEqual(editor.error, .translated(key: "errors.item_name_invalid"))
+
+        editor.name = "Travel card"
+        await model.saveEditor()
+        XCTAssertNil(editor.error)
+        XCTAssertNil(model.editor)
+        let detail = try await loadedDetail(model)
+        XCTAssertEqual(detail.title, "Travel card")
+        XCTAssertEqual(detail.fields.first?.value, "4242424242424242")
     }
 
     private func index(of key: String, in editor: ItemEditorModel) throws -> Int {

@@ -19,7 +19,11 @@ struct FieldEditorRow: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 8) {
             if let label {
-                Text(label).foregroundStyle(.secondary)
+                HStack {
+                    Text(label).foregroundStyle(.secondary)
+                    Spacer()
+                    brandBadge
+                }
             } else {
                 HStack {
                     TextField(strings("create.fieldKeyPlaceholder"), text: $key)
@@ -76,6 +80,7 @@ struct FieldEditorRow: View {
                 }
                 valueEditor
                     .accessibilityLabel(label ?? strings("create.valueLabel"))
+                brandBadge
                 Button(action: onToggleReveal) {
                     Image(systemName: revealed ? "eye.slash" : "eye")
                 }
@@ -141,9 +146,24 @@ struct FieldEditorRow: View {
                         .strokeBorder(Color.zannSeparator)
                 )
         } else {
-            TextField(placeholder, text: $value)
+            Group {
+                if field.format == .cardNumber {
+                    GroupedCardNumberField(placeholder: placeholder, value: $value)
+                } else {
+                    TextField(placeholder, text: $value)
+                }
+            }
                 .textFieldStyle(.roundedBorder)
                 .font(field.masked ? .body.monospaced() : .body)
+        }
+    }
+
+    @ViewBuilder private var brandBadge: some View {
+        if let brand = fieldCardBrand(format: field.format, value: value) {
+            Text(brand)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("editor.cardBrand")
         }
     }
 
@@ -178,5 +198,29 @@ struct FieldEditorRow: View {
         case .otp: return "create.kindOtp"
         case .note: return "create.kindNote"
         }
+    }
+}
+
+/// Shows a card number in groups while it is typed, scanned or edited. A
+/// focused text field ignores outside rewrites of its binding, so the grouped
+/// text lives in local state; the draft strips the separators on save.
+private struct GroupedCardNumberField: View {
+    let placeholder: String
+    @Binding var value: String
+    @State private var text = ""
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .onAppear { text = Self.grouped(value) }
+            .onChange(of: value) { if Self.grouped($0) != text { text = Self.grouped($0) } }
+            .onChange(of: text) { typed in
+                let grouped = Self.grouped(typed)
+                if grouped != typed { text = grouped }
+                if grouped != value { value = grouped }
+            }
+    }
+
+    private static func grouped(_ value: String) -> String {
+        formatFieldDisplay(format: .cardNumber, value: value)
     }
 }

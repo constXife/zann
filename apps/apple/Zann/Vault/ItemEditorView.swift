@@ -27,7 +27,6 @@ struct ItemEditorView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     #if os(iOS)
                     heading.padding(.top, 20)
-                    if let error = editor.error { Text(message(error)).foregroundStyle(.red) }
                     #endif
                     ItemEditorLocation(editor: editor, strings: strings, onSetType: setType)
                     fieldList
@@ -50,7 +49,9 @@ struct ItemEditorView: View {
         .disabled(editor.busy)
         .onChange(of: scenePhase) { if $0 != .active { reveal.reset() } }
         .onDisappear { reveal.reset() }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in reveal.reset() }
+        // Width changes with rotation and split view; the software keyboard only
+        // shortens the form and must not re-mask the field being typed into.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in reveal.reset() }
         .onChange(of: editor.fields.map { $0.key }) { _ in reveal.reset() }
         #if os(iOS)
         .sheet(isPresented: $scannerOpen) {
@@ -59,6 +60,7 @@ struct ItemEditorView: View {
                 onScanned: { card in
                     editor.applyScannedCard(card)
                     scannerOpen = false
+                    revealScannedNumber()
                 },
                 onCancel: { scannerOpen = false }
             )
@@ -159,13 +161,12 @@ struct ItemEditorView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            #if os(macOS)
             if let error = editor.error {
                 Text(message(error))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("editor.error")
             }
-            #endif
             ViewThatFits(in: .horizontal) {
                 footerButtons.labelStyle(.titleOnly)
                 footerButtons.labelStyle(.iconOnly)
@@ -223,6 +224,16 @@ struct ItemEditorView: View {
     private func toggleReveal(_ index: Int) {
         reveal.toggle(index, seconds: app.preferences.autoHideRevealSeconds)
     }
+
+    #if os(iOS)
+    /// OCR can misread digits, so show the number for comparison with the card;
+    /// the usual auto-hide still applies.
+    private func revealScannedNumber() {
+        guard let index = editor.fields.firstIndex(where: { $0.key == "number" }) else { return }
+        reveal.reset()
+        toggleReveal(index)
+    }
+    #endif
 
     private func remove(_ index: Int) {
         editor.removeField(index)

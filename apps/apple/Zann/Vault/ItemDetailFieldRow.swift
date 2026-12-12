@@ -65,6 +65,11 @@ struct ItemDetailFieldRow: View {
                     onCopy: { onCopy(formatFieldCopy(format: field.format, value: field.value)) }
                 )
                 .accessibilityIdentifier("detail.copy.\(field.key)")
+                // The network is derived from the secret, so it shows only with it.
+                if !field.masked || revealed,
+                   let brand = fieldCardBrand(format: field.format, value: field.value) {
+                    Text(brand).font(.caption).foregroundStyle(.secondary)
+                }
                 if field.masked {
                     Button(action: onToggleReveal) {
                         Image(systemName: revealed ? "eye.slash" : "eye")
