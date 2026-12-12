@@ -62,9 +62,14 @@ struct ItemDetailFieldRow: View {
                     font: field.masked ? .body.monospaced() : .body,
                     singleLine: field.masked, copied: copied,
                     strings: strings, copyFeedback: copyFeedback,
-                    onCopy: { onCopy(field.value) }
+                    onCopy: { onCopy(formatFieldCopy(format: field.format, value: field.value)) }
                 )
                 .accessibilityIdentifier("detail.copy.\(field.key)")
+                // The network is derived from the secret, so it shows only with it.
+                if !field.masked || revealed,
+                   let network = fieldCardNetwork(format: field.format, value: field.value) {
+                    CardNetworkMark(network: network)
+                }
                 if field.masked {
                     Button(action: onToggleReveal) {
                         Image(systemName: revealed ? "eye.slash" : "eye")
@@ -97,6 +102,8 @@ struct ItemDetailFieldRow: View {
     }
 
     private var shown: String {
-        field.masked && !revealed ? Self.mask : field.value
+        field.masked && !revealed
+            ? Self.mask
+            : formatFieldDisplay(format: field.format, value: field.value)
     }
 }

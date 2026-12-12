@@ -129,6 +129,8 @@
     "card_number": "Номер карты",
     "expiry": "Срок действия",
     "cvv": "CVV",
+    "card_pin": "PIN-код",
+    "bank": "Банк",
     "full_name": "Полное имя",
     "email": "Email",
     "phone": "Телефон",
@@ -155,6 +157,28 @@
     "checksum": "Контрольная сумма",
     "protocol": "Протокол",
     "otp": "Одноразовый код"
+  },
+  "placeholders": {
+    "card_number": "1234 5678 9012 3456",
+    "card_expiry": "MM/YY",
+    "card_cvv": "123",
+    "card_pin": "0000",
+    "cardholder": "IVAN IVANOV",
+    "card_name": "Например, Личная карта"
+  },
+  "warnings": {
+    "card_number_invalid": "Номер карты обычно содержит от 12 до 19 цифр.",
+    "card_number_luhn": "Контрольная цифра номера карты не совпадает (Луна).",
+    "card_expiry_format": "Укажите срок действия в формате MM/YY.",
+    "card_expiry_expired": "Срок действия карты истёк.",
+    "card_cvv_invalid": "CVV обычно состоит из 3 или 4 цифр.",
+    "card_pin_invalid": "PIN-код обычно состоит из 4–12 цифр."
+  },
+  "scanner": {
+    "title": "Сканировать карту",
+    "hint": "Наведите камеру на карту. Распознавание выполняется локально на устройстве.",
+    "cameraUnavailable": "Камера недоступна на этом устройстве.",
+    "permissionDenied": "Доступ к камере запрещён. Включите его в Настройках."
   },
   "nav": {
     "passkeys": "Ключи доступа",
@@ -682,6 +706,7 @@
     "kindNote": "Заметка",
     "noFields": "Нет полей. Добавьте первое поле.",
     "addField": "Добавить поле",
+    "scanCard": "Сканировать карту",
     "addKeyValue": "Добавить пару ключ-значение",
     "fieldKeyPlaceholder": "ключ",
     "fieldValuePlaceholder": "значение",

@@ -5,6 +5,9 @@
 use cosmic::iced::{Alignment, Background, Color, Length, Vector};
 use cosmic::{theme, widget, Element};
 use zann_client::app::local::ItemDetail;
+use zann_ui_core::field_format::{
+    copy_value, format_for_display, validate_field, FieldFormat, FieldWarning,
+};
 use zann_ui_core::{generate_totp, project_item_fields, TotpParams, MASKED_VALUE};
 
 use crate::i18n::{field_label, t, type_label};
@@ -22,6 +25,7 @@ pub struct Field {
     pub value: String,
     pub masked: bool,
     pub multiline: bool,
+    pub format: FieldFormat,
     pub revealed: bool,
     /// Set for `otp` fields: the parameters the code is generated from.
     pub totp: Option<TotpParams>,
@@ -106,6 +110,7 @@ impl Detail {
                 value: field.value,
                 masked: field.masked,
                 multiline: field.multiline,
+                format: field.format,
                 totp: field.totp,
                 revealed: false,
             })
@@ -170,6 +175,12 @@ impl Detail {
             column = column.push(widget::text::body(t("items.noFields")));
         }
 
+        let today = jiff::Zoned::now();
+        let now_year_month = (
+            i32::from(today.year()),
+            u32::try_from(today.month()).unwrap_or(1),
+        );
+
         for (index, field) in self.fields.iter().enumerate() {
             column = column.push(field_view(
                 index,
@@ -178,6 +189,7 @@ impl Detail {
                 active,
                 self.copied_field == Some(index),
                 spacing.space_xxs,
+                now_year_month,
             ));
         }
 
@@ -192,7 +204,7 @@ impl Field {
         if self.masked && !self.revealed && !reveal_all {
             MASKED_VALUE.to_string()
         } else {
-            self.value.clone()
+            format_for_display(self.format, &self.value).into_owned()
         }
     }
 }
@@ -204,8 +216,9 @@ fn field_view(
     active: bool,
     copied: bool,
     gap: u16,
+    now_year_month: (i32, u32),
 ) -> Element<'_, Message> {
-    let rows = widget::column::with_capacity(2)
+    let mut rows = widget::column::with_capacity(3)
         .push(widget::text::caption(field.label.clone()))
         .spacing(gap);
 
@@ -241,7 +254,7 @@ fn field_view(
         .width(Length::Fill)
         .on_press_maybe(active.then(|| Message::Copy {
             index,
-            value: field.value.clone(),
+            value: copy_value(field.format, &field.value).into_owned(),
         }));
 
     let mut controls = widget::row::with_capacity(2)
@@ -260,7 +273,16 @@ fn field_view(
         );
     }
 
-    rows.push(controls).into()
+    rows = rows.push(controls);
+    if field.format == FieldFormat::CardExpiry
+        && validate_field(field.format, &field.value, now_year_month)
+            == Some(FieldWarning::CardExpiryExpired)
+    {
+        rows = rows.push(widget::text::caption(t(
+            FieldWarning::CardExpiryExpired.translation_key()
+        )));
+    }
+    rows.into()
 }
 
 fn totp_view(

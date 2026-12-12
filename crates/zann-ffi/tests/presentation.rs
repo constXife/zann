@@ -1,9 +1,11 @@
 use zann_ffi::{
     build_folder_tree, category_views, create_type_for_category, device_preference_options,
     device_preferences_default, device_preferences_from_json, device_preferences_to_json,
-    filter_items, item_type_schemas, normalize_server_url, CoreError, DraftErrorKindFfi,
-    FieldKindFfi, FolderFilterFfi, ItemCountsFfi, ItemDetail, ItemDraftFfi, ItemFilterFfi,
-    ItemSummary, ItemTypeCount, TranslationCatalogue, VaultScopeFfi,
+    field_card_network, filter_items, format_field_copy, format_field_display, item_type_schemas,
+    normalize_server_url, parse_scanned_card, validate_field_value, CardNetworkFfi, CoreError,
+    DraftErrorKindFfi, FieldFormatFfi, FieldKindFfi, FolderFilterFfi, InputHintFfi, ItemCountsFfi,
+    ItemDetail, ItemDraftFfi, ItemFilterFfi, ItemSummary, ItemTypeCount, TranslationCatalogue,
+    VaultScopeFfi,
 };
 
 fn item(title: &str, type_id: &str, path: &str, deleted: bool) -> ItemSummary {
@@ -159,11 +161,81 @@ fn item_draft_validates_and_builds_the_payload() {
     assert_eq!(
         values,
         [
-            ("username".to_string(), "alice".to_string()),
-            ("password".to_string(), "hunter2".to_string()),
             ("notes".to_string(), String::new()),
+            ("password".to_string(), "hunter2".to_string()),
+            ("username".to_string(), "alice".to_string()),
         ]
     );
+}
+
+#[test]
+fn card_draft_projects_formats_hints_and_soft_validation_across_ffi() {
+    let draft = ItemDraftFfi::create("card".into()).expect("card draft");
+    let fields = draft.fields();
+    let number = fields.iter().find(|f| f.key == "number").expect("number");
+    let expiry = fields.iter().find(|f| f.key == "expiry").expect("expiry");
+    let cvv = fields.iter().find(|f| f.key == "cvv").expect("cvv");
+
+    assert_eq!(number.format, FieldFormatFfi::CardNumber);
+    assert!(!number.can_generate);
+    assert_eq!(number.input_hint, InputHintFfi::Numeric);
+    assert_eq!(
+        number.placeholder_key.as_deref(),
+        Some("placeholders.card_number")
+    );
+    assert!(!cvv.can_generate);
+    assert_eq!(expiry.format, FieldFormatFfi::CardExpiry);
+
+    assert_eq!(
+        format_field_display(FieldFormatFfi::CardNumber, "4242424242424242".into()),
+        "4242 4242 4242 4242"
+    );
+    assert_eq!(
+        format_field_copy(FieldFormatFfi::CardNumber, "4242 4242 4242 4242".into()),
+        "4242424242424242"
+    );
+    assert_eq!(
+        validate_field_value(
+            FieldFormatFfi::CardNumber,
+            "4242424242424241".into(),
+            2026,
+            12
+        )
+        .as_deref(),
+        Some("warnings.card_number_luhn")
+    );
+    assert_eq!(
+        validate_field_value(FieldFormatFfi::CardExpiry, "11/26".into(), 2026, 12).as_deref(),
+        Some("warnings.card_expiry_expired")
+    );
+    assert_eq!(
+        validate_field_value(FieldFormatFfi::CardExpiry, "12/26".into(), 2026, 12),
+        None
+    );
+
+    assert_eq!(
+        field_card_network(FieldFormatFfi::CardNumber, "5200 12".into()),
+        Some(CardNetworkFfi::Mastercard)
+    );
+    assert_eq!(
+        field_card_network(FieldFormatFfi::CardNumber, "2202 2000".into()),
+        None
+    );
+    assert_eq!(
+        field_card_network(FieldFormatFfi::CardPin, "4242".into()),
+        None
+    );
+
+    let scanned = parse_scanned_card(vec![
+        "ACME BANK".into(),
+        "4242 4242 4242 4242".into(),
+        "VALID THRU 08/29".into(),
+        "JANE DOE".into(),
+    ]);
+    assert_eq!(scanned.number.as_deref(), Some("4242424242424242"));
+    assert_eq!(scanned.expiry.as_deref(), Some("08/29"));
+    assert_eq!(scanned.cardholder.as_deref(), Some("JANE DOE"));
+    assert!(!format!("{scanned:?}").contains("4242"));
 }
 
 #[test]

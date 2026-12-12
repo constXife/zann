@@ -129,6 +129,8 @@
     "card_number": "Card Number",
     "expiry": "Expiry",
     "cvv": "CVV",
+    "card_pin": "PIN",
+    "bank": "Bank",
     "full_name": "Full Name",
     "email": "Email",
     "phone": "Phone",
@@ -155,6 +157,28 @@
     "checksum": "Checksum",
     "protocol": "Protocol",
     "otp": "One-time code"
+  },
+  "placeholders": {
+    "card_number": "1234 5678 9012 3456",
+    "card_expiry": "MM/YY",
+    "card_cvv": "123",
+    "card_pin": "0000",
+    "cardholder": "JANE DOE",
+    "card_name": "e.g. Personal Visa"
+  },
+  "warnings": {
+    "card_number_invalid": "Card number should contain 12–19 digits.",
+    "card_number_luhn": "Card number check digit does not match (Luhn).",
+    "card_expiry_format": "Use MM/YY format for expiry date.",
+    "card_expiry_expired": "This card has expired.",
+    "card_cvv_invalid": "CVV is usually 3 or 4 digits.",
+    "card_pin_invalid": "PIN is usually 4–12 digits."
+  },
+  "scanner": {
+    "title": "Scan card",
+    "hint": "Position the card inside the frame. Processing stays on this device.",
+    "cameraUnavailable": "Camera is not available on this device.",
+    "permissionDenied": "Camera access is denied. Enable it in Settings to scan cards."
   },
   "nav": {
     "passkeys": "Passkeys",
@@ -682,6 +706,7 @@
     "kindNote": "Note",
     "noFields": "No fields yet. Add your first field.",
     "addField": "Add field",
+    "scanCard": "Scan card",
     "addKeyValue": "Add key-value pair",
     "fieldKeyPlaceholder": "field key",
     "fieldValuePlaceholder": "value",

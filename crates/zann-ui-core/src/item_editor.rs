@@ -1,6 +1,5 @@
 //! Toolkit-neutral item draft policy. Payloads use the canonical domain schema;
-//! field templates are the same data consumed by the desktop frontend.
-use serde::Deserialize;
+//! field templates come from `zann_core::item_types()` (`schemas/item_types.json`).
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 pub use zann_core::secrets::FieldKind;
@@ -9,28 +8,39 @@ use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
 mod autofill;
 pub use autofill::{MatchMode, MatchRules, MATCH_RULES_KEY};
 
-#[derive(Deserialize)]
 pub struct FieldDefinition {
     pub key: String,
-    #[serde(rename = "type", deserialize_with = "decode_kind")]
     pub kind: FieldKind,
     pub label: String,
 }
-#[derive(Deserialize)]
 pub struct FieldSchema {
     pub main: Vec<FieldDefinition>,
     pub advanced: Vec<FieldDefinition>,
 }
-fn decode_kind<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<FieldKind, D::Error> {
-    let name = String::deserialize(decoder)?;
-    let name = if name == "secret" { "password" } else { &name };
-    serde_json::from_value(serde_json::Value::String(name.into())).map_err(serde::de::Error::custom)
-}
 pub fn field_schemas() -> &'static BTreeMap<String, FieldSchema> {
     static SCHEMAS: OnceLock<BTreeMap<String, FieldSchema>> = OnceLock::new();
     SCHEMAS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../schemas/item_fields.json"))
-            .expect("embedded item field schema must validate")
+        zann_core::item_types()
+            .types()
+            .iter()
+            .map(|(type_id, definition)| {
+                let map_field = |field: &zann_core::ItemFieldDefinition| FieldDefinition {
+                    key: field.key.clone(),
+                    kind: field.field_kind(),
+                    label: field
+                        .label
+                        .clone()
+                        .unwrap_or_else(|| format!("fields.{}", field.key)),
+                };
+                (
+                    type_id.clone(),
+                    FieldSchema {
+                        main: definition.main_fields().map(map_field).collect(),
+                        advanced: definition.advanced_fields().map(map_field).collect(),
+                    },
+                )
+            })
+            .collect()
     })
 }
 
@@ -73,6 +83,37 @@ impl DraftField {
                 self.value.kind,
                 FieldKind::Password | FieldKind::Otp
             ))
+    }
+
+    pub fn masked_for(&self, type_id: &str) -> bool {
+        let schema_masked = zann_core::item_types()
+            .field(type_id, &self.key)
+            .is_some_and(zann_core::ItemFieldDefinition::effective_masked);
+        self.value
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.masked)
+            .unwrap_or(
+                schema_masked || matches!(self.value.kind, FieldKind::Password | FieldKind::Otp),
+            )
+    }
+
+    pub fn format_for(&self, type_id: &str) -> crate::FieldFormat {
+        crate::field_format::format_for(type_id, &self.key, self.value.kind)
+    }
+
+    pub fn can_generate_for(&self, type_id: &str) -> bool {
+        crate::field_format::can_generate(self.format_for(type_id))
+    }
+
+    pub fn input_hint_for(&self, type_id: &str) -> crate::InputHint {
+        crate::field_format::input_hint(self.format_for(type_id))
+    }
+
+    pub fn placeholder_key_for(&self, type_id: &str) -> Option<&'static str> {
+        crate::field_format::placeholder_key(self.format_for(type_id)).or_else(|| {
+            (type_id == "card" && self.key == "cardholder").then_some("placeholders.cardholder")
+        })
     }
 }
 impl std::fmt::Debug for DraftField {
@@ -219,7 +260,9 @@ impl ItemDraft {
                 value: value.clone(),
             })
             .collect();
-        fields.sort_by(|a, b| crate::item_detail::compare_field_keys(&a.key, &b.key));
+        fields.sort_by(|a, b| {
+            crate::item_detail::compare_field_keys(&payload.type_id, &a.key, &b.key)
+        });
         let draft = Self {
             path,
             type_id: payload.type_id.clone(),
@@ -289,7 +332,10 @@ impl ItemDraft {
             if !seen.insert(key) {
                 return Err(DraftError::DuplicateKey);
             }
-            fields.insert(key.into(), field.value.clone());
+            let format = crate::field_format::format_for(&self.type_id, key, field.value.kind);
+            let mut value = field.value.clone();
+            value.value = crate::field_format::normalize_for_storage(format, &value.value);
+            fields.insert(key.into(), value);
         }
         let mut payload = self.payload.clone();
         payload.type_id = self.type_id.clone();

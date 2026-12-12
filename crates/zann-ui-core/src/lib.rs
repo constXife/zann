@@ -12,6 +12,7 @@
 
 pub mod categories;
 pub mod counts;
+pub mod field_format;
 pub mod filter;
 pub mod folders;
 pub mod generator;
@@ -32,6 +33,7 @@ pub use categories::{
     CategoryFilter, CategoryView, VaultScope,
 };
 pub use counts::ItemCounts;
+pub use field_format::{FieldFormat, FieldWarning, InputHint};
 pub use filter::{filtered_indices, item_matches, FolderFilter, ItemFilter};
 pub use folders::{build_folder_tree, folder_of, item_caption, FolderNode, FolderTree};
 pub use i18n::{Catalogue, LANGUAGES};

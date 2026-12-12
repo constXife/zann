@@ -84,6 +84,53 @@ final class MobileWorkspaceTests: XCTestCase {
         try app.performAccessibilityAudit(for: [.elementDetection, .hitRegion])
     }
 
+    func testSavingAnUnnamedCardExplainsWhatIsMissingWithoutScrolling() {
+        let app = launchFixture()
+        app.buttons["workspace.create"].tap()
+        app.buttons["create.type.card"].tap()
+        XCTAssertTrue(app.buttons["editor.scanCard"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        app.buttons["editor.save"].tap()
+        let error = app.staticTexts["editor.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertTrue(fullyVisible(error, in: app))
+        capture(app, "card-name-required")
+        app.swipeDown()
+        let name = app.textFields["editor.title"]
+        name.tap()
+        name.typeText("Travel card")
+        app.buttons["editor.save"].tap()
+        XCTAssertTrue(app.staticTexts["Travel card"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testRevealedCardNumberIsGroupedWhileTypingAndEditing() {
+        let app = launchFixture()
+        app.buttons["workspace.create"].tap()
+        app.buttons["create.type.card"].tap()
+        XCTAssertTrue(app.buttons["editor.reveal.number"].waitForExistence(timeout: 5))
+        app.buttons["editor.reveal.number"].tap()
+        let number = app.textFields["editor.value.number"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        number.tap()
+        XCTAssertTrue(number.waitForExistence(timeout: 5), "showing the keyboard must not re-mask")
+        number.typeText("42424242424242429")
+        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242 9")
+        number.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
+        XCTAssertEqual(app.images["cardNetwork"].label, "Visa")
+        capture(app, "card-number-grouped")
+        let name = app.textFields["editor.title"]
+        name.tap()
+        name.typeText("Travel card")
+        app.buttons["editor.save"].tap()
+
+        XCTAssertTrue(app.buttons["workspace.edit"].waitForExistence(timeout: 5))
+        app.buttons["workspace.edit"].tap()
+        app.buttons["editor.reveal.number"].tap()
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
+    }
+
     func testListScrollPositionSurvivesPortraitLandscapeChange() {
         let app = launchFixture()
         let list = app.descendants(matching: .any).matching(identifier: "workspace.items").firstMatch

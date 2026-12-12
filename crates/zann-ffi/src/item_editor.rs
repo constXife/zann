@@ -124,9 +124,13 @@ pub fn item_type_schemas() -> Vec<ItemTypeSchemaFfi> {
 pub struct DraftFieldFfi {
     pub key: String,
     pub kind: FieldKindFfi,
+    pub format: crate::FieldFormatFfi,
     pub value: String,
     pub masked: bool,
     pub multiline: bool,
+    pub can_generate: bool,
+    pub input_hint: crate::InputHintFfi,
+    pub placeholder_key: Option<String>,
 }
 
 impl std::fmt::Debug for DraftFieldFfi {
@@ -135,14 +139,18 @@ impl std::fmt::Debug for DraftFieldFfi {
     }
 }
 
-impl From<&DraftField> for DraftFieldFfi {
-    fn from(field: &DraftField) -> Self {
+impl DraftFieldFfi {
+    fn from_draft_field(type_id: &str, field: &DraftField) -> Self {
         Self {
             key: field.key.clone(),
             kind: field.value.kind.into(),
+            format: field.format_for(type_id).into(),
             value: field.value.value.clone(),
-            masked: field.masked(),
+            masked: field.masked_for(type_id),
             multiline: field.multiline(),
+            can_generate: field.can_generate_for(type_id),
+            input_hint: field.input_hint_for(type_id).into(),
+            placeholder_key: field.placeholder_key_for(type_id).map(str::to_string),
         }
     }
 }
@@ -216,12 +224,11 @@ impl ItemDraftFfi {
     }
 
     pub fn fields(&self) -> Vec<DraftFieldFfi> {
-        self.0
-            .lock()
-            .expect("lock poisoned")
+        let draft = self.0.lock().expect("lock poisoned");
+        draft
             .fields
             .iter()
-            .map(Into::into)
+            .map(|field| DraftFieldFfi::from_draft_field(&draft.type_id, field))
             .collect()
     }
 

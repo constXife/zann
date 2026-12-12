@@ -27,6 +27,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rlyeh.zann.apple
         PRODUCT_NAME: Zann
+        # The card-network catalog holds no app icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: true
@@ -73,6 +75,7 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oidc
             CFBundleURLSchemes: [$(ZANN_OIDC_CALLBACK_SCHEME)]
         NSFaceIDUsageDescription: Unlock your encrypted Zann vault with Face ID.
+        NSCameraUsageDescription: Scan payment cards on-device to fill card fields.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -111,6 +114,7 @@ targets:
       - Zann/Platform/MobileNavigation.swift
       - Zann/Platform/FieldRevealState.swift
       - Zann/Platform/TouchTarget.swift
+      - Zann/CardNetworks.xcassets
       - path: Zann/Vault
         includes:
           - VaultModel.swift
@@ -130,6 +134,7 @@ targets:
           - ItemDetailView.swift
           - ItemDetailFieldRow.swift
           - CopyValueButton.swift
+          - CardNetworkMark.swift
           - TotpValue.swift
           - Symbols.swift
     configFiles:
@@ -141,6 +146,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rlyeh.zann.mobile
         PRODUCT_NAME: ZannMobile
+        # The card-network catalog holds no app icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         TARGETED_DEVICE_FAMILY: "1,2"

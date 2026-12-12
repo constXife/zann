@@ -4,6 +4,7 @@
 //! place (`main.rs`) instead of being spread across the screens.
 
 pub mod accounts;
+pub mod card_network;
 pub mod connect;
 pub mod detail;
 pub mod editor;
