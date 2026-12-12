@@ -1,10 +1,11 @@
 use zann_ffi::{
     build_folder_tree, category_views, create_type_for_category, device_preference_options,
     device_preferences_default, device_preferences_from_json, device_preferences_to_json,
-    field_card_brand, filter_items, format_field_copy, format_field_display, item_type_schemas,
-    normalize_server_url, parse_scanned_card, validate_field_value, CoreError, DraftErrorKindFfi,
-    FieldFormatFfi, FieldKindFfi, FolderFilterFfi, InputHintFfi, ItemCountsFfi, ItemDetail,
-    ItemDraftFfi, ItemFilterFfi, ItemSummary, ItemTypeCount, TranslationCatalogue, VaultScopeFfi,
+    field_card_network, filter_items, format_field_copy, format_field_display, item_type_schemas,
+    normalize_server_url, parse_scanned_card, validate_field_value, CardNetworkFfi, CoreError,
+    DraftErrorKindFfi, FieldFormatFfi, FieldKindFfi, FolderFilterFfi, InputHintFfi, ItemCountsFfi,
+    ItemDetail, ItemDraftFfi, ItemFilterFfi, ItemSummary, ItemTypeCount, TranslationCatalogue,
+    VaultScopeFfi,
 };
 
 fn item(title: &str, type_id: &str, path: &str, deleted: bool) -> ItemSummary {
@@ -213,15 +214,15 @@ fn card_draft_projects_formats_hints_and_soft_validation_across_ffi() {
     );
 
     assert_eq!(
-        field_card_brand(FieldFormatFfi::CardNumber, "5200 12".into()).as_deref(),
-        Some("Mastercard")
+        field_card_network(FieldFormatFfi::CardNumber, "5200 12".into()),
+        Some(CardNetworkFfi::Mastercard)
     );
     assert_eq!(
-        field_card_brand(FieldFormatFfi::CardNumber, "9999".into()),
+        field_card_network(FieldFormatFfi::CardNumber, "2202 2000".into()),
         None
     );
     assert_eq!(
-        field_card_brand(FieldFormatFfi::CardPin, "4242".into()),
+        field_card_network(FieldFormatFfi::CardPin, "4242".into()),
         None
     );
 

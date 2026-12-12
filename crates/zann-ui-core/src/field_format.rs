@@ -92,48 +92,29 @@ pub const fn placeholder_key(format: FieldFormat) -> Option<&'static str> {
     }
 }
 
-/// Detects common card networks from the leading digits of a card number.
+/// A payment network whose mark clients show next to a card number. Other
+/// networks stay unmarked rather than named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardNetwork {
+    Visa,
+    Mastercard,
+}
+
+/// Detects the network from the leading digits of a card number.
 /// Pure prefix check; never leaves the client.
 #[must_use]
-pub fn card_brand(value: &str) -> Option<&'static str> {
+pub fn card_network(value: &str) -> Option<CardNetwork> {
     let digits = strip_card_separators(value)?;
+    let prefix = |len: usize| digits.get(..len).and_then(|p| p.parse::<u32>().ok());
     if digits.starts_with('4') {
-        return Some("Visa");
+        Some(CardNetwork::Visa)
+    } else if prefix(2).is_some_and(|p| (51..=55).contains(&p))
+        || prefix(4).is_some_and(|p| (2221..=2720).contains(&p))
+    {
+        Some(CardNetwork::Mastercard)
+    } else {
+        None
     }
-    if digits.starts_with("34") || digits.starts_with("37") {
-        return Some("Amex");
-    }
-    if digits.starts_with("62") {
-        return Some("UnionPay");
-    }
-    if digits.starts_with("6011") || digits.starts_with("65") {
-        return Some("Discover");
-    }
-    if digits.len() >= 2 {
-        if let Ok(p2) = digits[..2].parse::<u32>() {
-            if (51..=55).contains(&p2) {
-                return Some("Mastercard");
-            }
-        }
-    }
-    if digits.len() >= 3 {
-        if let Ok(p3) = digits[..3].parse::<u32>() {
-            if (644..=649).contains(&p3) {
-                return Some("Discover");
-            }
-        }
-    }
-    if digits.len() >= 4 {
-        if let Ok(p4) = digits[..4].parse::<u32>() {
-            if (2200..=2204).contains(&p4) {
-                return Some("Mir");
-            }
-            if (2221..=2720).contains(&p4) {
-                return Some("Mastercard");
-            }
-        }
-    }
-    None
 }
 
 /// Applies lightweight live formatting as the user types without breaking
@@ -474,15 +455,17 @@ mod tests {
     }
 
     #[test]
-    fn card_brand_and_live_formatting_work_for_common_networks() {
-        assert_eq!(card_brand("4242"), Some("Visa"));
-        assert_eq!(card_brand("5200 1234"), Some("Mastercard"));
-        assert_eq!(card_brand("22210000"), Some("Mastercard"));
-        assert_eq!(card_brand("2202 2000"), Some("Mir"));
-        assert_eq!(card_brand("3782 822463"), Some("Amex"));
-        assert_eq!(card_brand("6200"), Some("UnionPay"));
-        assert_eq!(card_brand(""), None);
-        assert_eq!(card_brand("abc"), None);
+    fn card_network_and_live_formatting_work_for_common_networks() {
+        assert_eq!(card_network("4242"), Some(CardNetwork::Visa));
+        assert_eq!(card_network("5200 1234"), Some(CardNetwork::Mastercard));
+        assert_eq!(card_network("22210000"), Some(CardNetwork::Mastercard));
+        // Mir, Amex and UnionPay prefixes are not mistaken for marked networks.
+        assert_eq!(card_network("2202 2000"), None);
+        assert_eq!(card_network("3782 822463"), None);
+        assert_eq!(card_network("6200"), None);
+        assert_eq!(card_network("222"), None);
+        assert_eq!(card_network(""), None);
+        assert_eq!(card_network("abc"), None);
 
         assert_eq!(
             format_live_input(FieldFormat::CardNumber, "4242", "42424"),

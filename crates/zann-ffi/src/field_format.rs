@@ -1,8 +1,8 @@
 //! Semantic field formatting, input hints, and pure soft validation over UniFFI.
 
 use zann_ui_core::field_format::{
-    card_brand, copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core,
-    validate_field, FieldFormat, InputHint, ScannedCard,
+    card_network, copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core,
+    validate_field, CardNetwork, FieldFormat, InputHint, ScannedCard,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
@@ -95,12 +95,28 @@ pub fn format_field_copy(format: FieldFormatFfi, value: String) -> String {
     copy_value(format.into(), &value).into_owned()
 }
 
-/// The payment network recognized from a card number's leading digits; `None`
-/// for other formats and unknown prefixes. Never leaves the device.
+/// A payment network whose mark clients show next to a card number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum CardNetworkFfi {
+    Visa,
+    Mastercard,
+}
+
+impl From<CardNetwork> for CardNetworkFfi {
+    fn from(network: CardNetwork) -> Self {
+        match network {
+            CardNetwork::Visa => Self::Visa,
+            CardNetwork::Mastercard => Self::Mastercard,
+        }
+    }
+}
+
+/// The network of a card number field; `None` for other formats and for
+/// networks without a mark. Never leaves the device.
 #[uniffi::export]
-pub fn field_card_brand(format: FieldFormatFfi, value: String) -> Option<String> {
+pub fn field_card_network(format: FieldFormatFfi, value: String) -> Option<CardNetworkFfi> {
     matches!(format, FieldFormatFfi::CardNumber)
-        .then(|| card_brand(&value).map(str::to_string))
+        .then(|| card_network(&value).map(Into::into))
         .flatten()
 }
 
