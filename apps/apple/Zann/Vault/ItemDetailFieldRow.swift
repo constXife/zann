@@ -56,6 +56,14 @@ struct ItemDetailFieldRow: View {
                     accessoryWidth: Self.accessoryWidth, onCopy: onCopy
                 )
                 .accessibilityIdentifier("detail.totp.\(field.key)")
+            } else if field.format == .cardNetwork {
+                if let network = cardNetworkFromValue(value: field.value) {
+                    CardNetworkMark(network: network)
+                    Text(cardNetworkName(network: network))
+                } else {
+                    Text(strings("fields.card_network_none")).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             } else {
                 CopyValueButton(
                     value: shown, fieldLabel: label,
@@ -65,11 +73,6 @@ struct ItemDetailFieldRow: View {
                     onCopy: { onCopy(formatFieldCopy(format: field.format, value: field.value)) }
                 )
                 .accessibilityIdentifier("detail.copy.\(field.key)")
-                // The network is derived from the secret, so it shows only with it.
-                if !field.masked || revealed,
-                   let network = fieldCardNetwork(format: field.format, value: field.value) {
-                    CardNetworkMark(network: network)
-                }
                 if field.masked {
                     Button(action: onToggleReveal) {
                         Image(systemName: revealed ? "eye.slash" : "eye")

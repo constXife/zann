@@ -117,12 +117,17 @@ final class MobileWorkspaceTests: XCTestCase {
         XCTAssertEqual(number.value as? String, "4242 4242 4242 4242 9")
         number.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
-        XCTAssertEqual(app.images["cardNetwork"].label, "Visa")
+        XCTAssertTrue(app.buttons["editor.cardNetwork.visa"].isSelected)
         capture(app, "card-number-grouped")
+        // Choosing another network keeps it even when the number suggests Visa.
+        app.buttons["editor.cardNetwork.mastercard"].tap()
+        XCTAssertTrue(app.buttons["editor.cardNetwork.mastercard"].isSelected)
         let name = app.textFields["editor.title"]
         name.tap()
         name.typeText("Travel card")
         app.buttons["editor.save"].tap()
+        XCTAssertTrue(app.images["Mastercard"].firstMatch.waitForExistence(timeout: 5))
+        capture(app, "card-network-saved")
 
         XCTAssertTrue(app.buttons["workspace.edit"].waitForExistence(timeout: 5))
         app.buttons["workspace.edit"].tap()

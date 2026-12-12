@@ -65,6 +65,7 @@ struct ItemIcon: View {
     var size: CGFloat = 28
     var faviconRgba: Data?
     var loginTitle: String?
+    var cardNetwork: CardNetworkFfi?
 
     private var favicon: CGImage? {
         guard let faviconRgba, faviconRgba.count == 16 * 16 * 4,
@@ -76,7 +77,10 @@ struct ItemIcon: View {
     }
 
     var body: some View {
-        if let favicon {
+        if let cardNetwork {
+            CardNetworkMark(network: cardNetwork, width: size)
+                .frame(width: size, height: size)
+        } else if let favicon {
             Image(decorative: favicon, scale: 1)
                 .resizable().scaledToFit().padding(size * 0.12)
                 .frame(width: size, height: size)

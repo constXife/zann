@@ -74,11 +74,16 @@ struct ItemDetailContent: View {
     @State private var compact = false
     private static let compactWidth: CGFloat = 420
 
+    private var cardNetwork: CardNetworkFfi? {
+        detail.fields.first { $0.format == .cardNetwork }.flatMap { cardNetworkFromValue(value: $0.value) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 14) {
-                    ItemIcon(typeID: detail.typeId, size: 52, faviconRgba: faviconRgba)
+                    ItemIcon(typeID: detail.typeId, size: 52, faviconRgba: faviconRgba,
+                             cardNetwork: cardNetwork)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(detail.title).font(.title2.bold()).textSelection(.enabled)
                         Text(subtitle).foregroundStyle(.secondary)
