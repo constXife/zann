@@ -70,6 +70,7 @@ impl ItemSummary {
             type_id: value.type_id,
             caption,
             favicon_rgba: value.favicon_rgba,
+            card_network: value.card_network.map(Into::into),
             deleted: value.deleted,
         }
     }

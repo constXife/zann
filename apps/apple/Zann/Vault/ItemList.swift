@@ -73,7 +73,7 @@ struct ItemList: View {
         List(vault.visibleItems, id: \.id, selection: selection) { item in
             HStack(spacing: 10) {
                 ItemIcon(typeID: item.typeId, faviconRgba: item.faviconRgba,
-                         loginTitle: item.title)
+                         loginTitle: item.title, cardNetwork: item.cardNetwork)
                     .accessibilityHidden(true)
                 // The title names the item; the caption says who or where it
                 // is for and where it lives.

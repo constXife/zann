@@ -236,8 +236,17 @@ impl ItemDraftFfi {
         self.with_field(index, |field| field.key = key)
     }
 
+    /// A new card number may also refill the card's network; see
+    /// `ItemDraft::set_field_value`.
     pub fn set_field_value(&self, index: u64, value: String) -> CoreResult<()> {
-        self.with_field(index, |field| field.value.value = value)
+        let set = usize::try_from(index).is_ok_and(|index| {
+            self.0
+                .lock()
+                .expect("lock poisoned")
+                .set_field_value(index, value)
+        });
+        set.then_some(())
+            .ok_or_else(|| CoreError::InvalidArgument("field index".to_string()))
     }
 
     pub fn set_field_kind(&self, index: u64, kind: FieldKindFfi) -> CoreResult<()> {

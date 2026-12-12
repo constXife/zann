@@ -399,6 +399,7 @@ fn infinite_scroll_prefetches_and_caps_the_summary_cache() {
                 path: format!("items/{page}/{index}"),
                 type_id: "login".to_string(),
                 favicon_rgba: None,
+                card_network: None,
                 subtitle: None,
                 search_match: None,
                 deleted: false,

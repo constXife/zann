@@ -144,6 +144,9 @@ pub struct ItemPreview {
     pub search_match: Option<crate::vault_search::SearchMatch>,
     #[serde(skip)]
     pub favicon_rgba: Option<Vec<u8>>,
+    /// The payment network a card's owner chose, from its payload.
+    #[serde(skip)]
+    pub card_network: Option<crate::CardNetwork>,
     pub sync_status: SyncStatus,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,

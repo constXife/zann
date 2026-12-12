@@ -73,6 +73,7 @@ pub const fn input_hint(format: FieldFormat) -> InputHint {
         FieldFormat::Phone => InputHint::Phone,
         FieldFormat::Url => InputHint::Url,
         FieldFormat::Text
+        | FieldFormat::CardNetwork
         | FieldFormat::Password
         | FieldFormat::Token
         | FieldFormat::OpaqueSecret
@@ -92,16 +93,10 @@ pub const fn placeholder_key(format: FieldFormat) -> Option<&'static str> {
     }
 }
 
-/// A payment network whose mark clients show next to a card number. Other
-/// networks stay unmarked rather than named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CardNetwork {
-    Visa,
-    Mastercard,
-}
+pub use zann_core::CardNetwork;
 
-/// Detects the network from the leading digits of a card number.
-/// Pure prefix check; never leaves the client.
+/// Suggests the network from the leading digits of a card number, for the
+/// draft to fill in. Pure prefix check; never leaves the client.
 #[must_use]
 pub fn card_network(value: &str) -> Option<CardNetwork> {
     let digits = strip_card_separators(value)?;
@@ -155,6 +150,8 @@ pub fn format_live_input(format: FieldFormat, previous: &str, next: &str) -> Str
 pub fn format_for_display(format: FieldFormat, value: &str) -> Cow<'_, str> {
     match format {
         FieldFormat::CardNumber => format_card_number_display(value),
+        FieldFormat::CardNetwork => CardNetwork::from_stored(value)
+            .map_or(Cow::Borrowed(value), |n| Cow::Borrowed(n.name())),
         FieldFormat::CardExpiry => parse_card_expiry(value)
             .map_or(Cow::Borrowed(value), |(y, m)| {
                 Cow::Owned(format!("{m:02}/{:02}", y.rem_euclid(100)))

@@ -127,6 +127,8 @@
     "text": "Текст",
     "cardholder": "Держатель карты",
     "card_number": "Номер карты",
+    "card_network": "Платёжная система",
+    "card_network_none": "Не указана",
     "expiry": "Срок действия",
     "cvv": "CVV",
     "card_pin": "PIN-код",

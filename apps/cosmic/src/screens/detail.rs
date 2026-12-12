@@ -226,6 +226,10 @@ fn field_view(
         return rows.push(totp_view(index, params, copied, active)).into();
     }
 
+    if field.format == FieldFormat::CardNetwork {
+        return rows.push(super::card_network::shown(&field.value)).into();
+    }
+
     let shown = if !active && (field.masked || field.totp.is_some()) {
         MASKED_VALUE.to_string()
     } else {

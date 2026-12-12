@@ -319,12 +319,15 @@ fn item_row(item: &ItemSummary) -> Element<'_, Message> {
     {
         text = text.push(widget::text::caption(caption));
     }
+    let icon: Element<'_, Message> = match item.card_network {
+        Some(network) => crate::screens::card_network::mark(network, 20.0),
+        None => widget::icon::from_name(item_icon(&item.type_id))
+            .size(20)
+            .icon()
+            .into(),
+    };
     widget::row::with_capacity(2)
-        .push(
-            widget::icon::from_name(item_icon(&item.type_id))
-                .size(20)
-                .icon(),
-        )
+        .push(icon)
         .push(text.width(Length::Fill))
         .spacing(spacing.space_s)
         .align_y(Alignment::Center)

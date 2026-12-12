@@ -295,6 +295,38 @@ impl ItemDraft {
         }
         Ok(replace)
     }
+    /// Sets the value of the field at `index`; `false` when there is none.
+    /// A new card number also refills the card's network, unless its owner
+    /// chose one the old number did not suggest.
+    pub fn set_field_value(&mut self, index: usize, value: String) -> bool {
+        let type_id = self.type_id.as_str();
+        let Some(field) = self.fields.get_mut(index) else {
+            return false;
+        };
+        let old = std::mem::replace(&mut field.value.value, value);
+        if field.format_for(type_id) != crate::FieldFormat::CardNumber {
+            return true;
+        }
+        let (suggested, new) = (
+            crate::field_format::card_network(&old),
+            crate::field_format::card_network(&field.value.value),
+        );
+        if let Some(network) = self
+            .fields
+            .iter_mut()
+            .find(|field| field.format_for(type_id) == crate::FieldFormat::CardNetwork)
+        {
+            let chosen = network.value.value.trim();
+            if chosen.is_empty()
+                || suggested.is_some_and(|s| {
+                    crate::field_format::CardNetwork::from_stored(chosen) == Some(s)
+                })
+            {
+                network.value.value = new.map_or_else(String::new, |n| n.as_str().to_owned());
+            }
+        }
+        true
+    }
     pub fn save(&self) -> Result<ItemSave, DraftError> {
         let payload_json = self.payload_json()?;
         let path = self.path.trim();
