@@ -127,6 +127,8 @@
     "text": "Text",
     "cardholder": "Cardholder",
     "card_number": "Card Number",
+    "card_network": "Payment Network",
+    "card_network_none": "Not set",
     "expiry": "Expiry",
     "cvv": "CVV",
     "card_pin": "PIN",

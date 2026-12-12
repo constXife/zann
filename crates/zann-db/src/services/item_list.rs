@@ -53,6 +53,7 @@ impl ListPage {
                 .and_then(|p| zann_autofill::LoginMatcher::login_site(p).ok())
                 .map(|url| url.host().to_owned()),
         );
+        let card_network = payload.and_then(|p| zann_core::item_card_network(&item.type_id, p));
         self.items.push(ItemPreview {
             id: item.id,
             vault_id: item.vault_id,
@@ -62,6 +63,7 @@ impl ListPage {
             subtitle,
             search_match: reason,
             favicon_rgba: None,
+            card_network,
             sync_status: item.sync_status,
             updated_at: item.updated_at,
             deleted_at: item.deleted_at,
