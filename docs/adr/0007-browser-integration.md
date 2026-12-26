@@ -667,6 +667,48 @@ origin and native authorization checks, using the original selected item ID.
 | Lever | Trust/custody | SSoT / subtraction | Bounds and operability |
 | --- | --- | --- | --- |
 | Prepared shared query and filtered indices | Only already-admitted public labels; no passwords, TOTP values or new matching | `zann-ui-core` owns text policy; native `matches_query` and browser lists share one implementation | 256-character query limit; stable rank; invalid queries do not mutate the index view |
+
+## Amendment — account-private site icon replication (2026-11-20)
+
+Chromium supplies a fixed 16×16 RGBA8 raster for a saved host that appeared
+on an authenticated matches page. Native clients read the icon from the
+vault's local projection. A device that has never visited the website can
+receive an icon already saved by another device on the same account.
+
+- **Ownership and access.** The exchange derives the account from the
+  authenticated device session and requires read access to the full-cache
+  vault. Shared-vault members have separate collections. Service accounts
+  have no icon exchange authority. A readonly member can synchronize their
+  own collection because its writes are scoped to that account.
+- **Encryption.** Personal vault hosts and rasters are sealed with the
+  vault key before transport. Shared vault data uses authenticated transport
+  and the server-managed vault key at rest. The server master key wraps the
+  vault key. The index and AAD bind account, vault and host. SQLite uses the
+  existing local vault key and host index.
+- **Replication and upgrade.** Ordinary sync exchanges a bounded icon page
+  per vault after committing credential pages. The first published raster
+  for a host wins. Uploads are idempotent, and SQLite commits downloaded
+  icons with their independent cursor. The migration learns hosts from
+  bounded pages of saved logins and queues existing captures. It can resume
+  after interruption without revisiting a site. Local-only vaults keep their
+  local projection. An icon error leaves committed credential pages intact.
+
+### Values and alignment
+
+- **Account ownership** preserves trust-model separation and applies the
+  existing authorized vault resolution. The endpoint owns private assets
+  while sync continues to own credential revisions. The two-device test
+  verifies a second account can read the shared login and receives no icon.
+- **Sealed raster** reuses the existing v1 envelope and local icon projection.
+  The account-specific index has its own purpose to keep local and remote
+  ciphertext distinct. The integration test checks both encryption planes.
+- **Independent cursor and legacy scan** add one bounded round trip per
+  synced vault and at most one legacy login page per run. The independent
+  checkpoint prevents decoration from contending with login writes. Test
+  replay and confirm that the credential change sequence stays stable.
+- **Bounded first-publish rule** gives all devices one result and avoids
+  browser-specific recapture churn. Replacing a published site icon later
+  would require a product decision on refresh semantics.
 | Coarse WASM windows and shared DOM list | Query/result memory is cleared with the document/list; no storage or page bridge | One window projection and one renderer replace two full DOM loops and duplicate selection logic | At most 64 records per WASM window; actual DOM at most 9/8 rows, tested on 1024 real matches and 8192 core entries |
 | Global filtered selection and guarded handlers | Empty/stale/synthetic/IME events cannot fill a different item; native release policy is unchanged | Shared keyboard/focus/accessibility behavior; indices map to original IDs in the presentation owner | Navigation spans virtual windows; result counts and empty states are explicit; no manual page controls |
 

@@ -27,6 +27,7 @@ use crate::session::{
 
 mod catalog;
 mod key_proof;
+mod site_icons;
 
 const MAX_REQUEST_TIME: Duration = Duration::from_secs(30);
 
@@ -539,6 +540,47 @@ impl SyncEngine {
             }
         }
 
+        for (vault_index, vault) in reconciled.vaults().iter().enumerate() {
+            if let Some(outcome) = self.partial_if_stopped(
+                &operation,
+                vault_count,
+                pages_committed,
+                changes_committed,
+            )? {
+                return Ok(outcome);
+            }
+            match self
+                .sync_site_icons(remote.as_ref(), &access, vault, &operation)
+                .await
+            {
+                Ok(true) => self.progress.report(
+                    SyncProgress::new(
+                        operation_id,
+                        SyncProgressPhase::PageCommitted,
+                        vault_index,
+                        vault_count,
+                        pages_committed,
+                        changes_committed,
+                    )
+                    .with_storage(resolved.storage_id()),
+                ),
+                Ok(false) => {}
+                Err(error) => {
+                    // Credential pages are already durable. An icon error is
+                    // retried from its own checkpoint on the next sync.
+                    let reason = std::error::Error::source(&error)
+                        .and_then(|source| source.source().or(Some(source)))
+                        .map(ToString::to_string);
+                    tracing::warn!(%error, ?reason, "Site icon sync failed");
+                }
+            }
+        }
+
+        if let Some(outcome) =
+            self.partial_if_stopped(&operation, vault_count, pages_committed, changes_committed)?
+        {
+            return Ok(outcome);
+        }
         self.report(
             operation_id,
             SyncProgressPhase::Complete,

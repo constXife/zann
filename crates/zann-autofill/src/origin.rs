@@ -17,6 +17,14 @@ impl std::fmt::Debug for SiteUrl {
 }
 
 impl SiteUrl {
+    pub fn is_canonical_host(host: &str) -> bool {
+        if host.len() > 253 {
+            return false;
+        }
+        let url = format!("https://{host}/");
+        Self::parse(&url).is_ok_and(|site| site.as_str() == url && site.host() == host)
+    }
+
     pub fn parse(input: &str) -> Result<Self, AutofillError> {
         if input.len() > MAX_URL_BYTES {
             return Err(AutofillError::UrlSize);

@@ -8,6 +8,7 @@ use std::time::Duration;
 use reqwest::{StatusCode, Url};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use zann_core::api::site_icons::{SiteIconExchange, SiteIconPage};
 use zeroize::Zeroizing;
 
 use super::model::{CatalogSnapshot, SyncCursor, VaultPlane, PULL_PAGE_LIMIT};
@@ -57,6 +58,15 @@ pub(crate) trait SyncRemote: Send + Sync {
         pending: &'a [super::model::PendingProof],
         timeout: Duration,
     ) -> RemoteFuture<'a, PushResponseWire>;
+
+    fn exchange_site_icons<'a>(
+        &'a self,
+        _access: &'a SessionAccess,
+        _request: &'a SiteIconExchange,
+        _timeout: Duration,
+    ) -> RemoteFuture<'a, SiteIconPage> {
+        Box::pin(async { Err(RemoteError::new(RemoteErrorKind::Unavailable)) })
+    }
 
     fn publish_personal_vault_key<'a>(
         &'a self,
@@ -246,6 +256,21 @@ impl HttpSyncRemote {
 }
 
 impl SyncRemote for HttpSyncRemote {
+    fn exchange_site_icons<'a>(
+        &'a self,
+        access: &'a SessionAccess,
+        request: &'a SiteIconExchange,
+        timeout: Duration,
+    ) -> RemoteFuture<'a, SiteIconPage> {
+        Box::pin(self.post_json(
+            access,
+            "v1/sync/site-icons",
+            request,
+            timeout,
+            zann_core::api::site_icons::MAX_BODY_BYTES,
+        ))
+    }
+
     fn fetch_catalog<'a>(
         &'a self,
         access: &'a SessionAccess,

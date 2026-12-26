@@ -51,4 +51,4 @@ even when both frames match the same registrable domain.
 
 The PSL source, license, update process and intentionally empty initial
 equivalence dataset are documented [next to the data](../crates/zann-autofill/data/README.md).
-The [local site icon cache](chromium-extension.md) decorates already admitted matches by saved host. Icons do not participate in matching or trust decisions.
+[Account-private site icons](chromium-extension.md) decorate already admitted matches by saved host. Icons do not participate in matching or trust decisions.

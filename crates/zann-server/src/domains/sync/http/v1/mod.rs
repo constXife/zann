@@ -20,6 +20,7 @@ macro_rules! query_as {
 
 pub(crate) mod handlers;
 pub(crate) mod helpers;
+mod site_icons;
 pub(crate) mod types;
 
 #[cfg(test)]
@@ -38,5 +39,15 @@ pub fn router() -> Router<crate::app::AppState> {
         .route(
             "/v1/sync/shared/push",
             axum::routing::post(handlers::sync_shared_push),
+        )
+        .merge(
+            Router::new()
+                .route(
+                    "/v1/sync/site-icons",
+                    axum::routing::post(site_icons::exchange),
+                )
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    zann_core::api::site_icons::MAX_BODY_BYTES,
+                )),
         )
 }
