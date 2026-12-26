@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128" fill="currentColor">
+  <title>Zann · Скважина</title>
+  <!-- Export of designs.violin in logos.js with Emerald colors from palettes.css. -->
+  <style>
+    svg {color:#006e53}
+    .foil {color:#995300}
+    @media (prefers-color-scheme:dark) {
+      svg {color:#65dcb6}
+      .foil {color:#f3ba60}
+    }
+  </style>
+  <g transform="rotate(32 50 54)">
+    <path fill-rule="evenodd" d="M46 30C34 27 25 35 27 46C39 47 38 60 27 58C15 72 23 95 50 95C77 95 85 72 73 58C62 60 61 47 73 46C75 35 66 27 54 30L54 12H46Z M46 66a8 8 0 1 1 8 0l4 17H42Z"/>
+    <g class="foil"><path d="M44 5Q50 1 56 5L54 19H46Z"/><path d="M41 11h18" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></g></g>
+</svg>

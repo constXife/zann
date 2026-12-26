@@ -153,7 +153,7 @@ Primary actions:
 - Change the device-local Zann unlock password after current-password verification; account encryption passwords remain independent.
 - Auto-lock settings.
 - Server connection management (OIDC connect/disconnect).
-- Export/backup.
+- Backups & Data (encrypted backups, unified import, unencrypted export, local snapshots, integrity checks) — see [Backups & Data Spec](Backups-Data-Spec.md).
 
 Exit:
 - Close -> Vault Home.

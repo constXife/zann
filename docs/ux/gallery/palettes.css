@@ -1,0 +1,71 @@
+/* All swatches and application surfaces read from these scoped palettes. */
+[data-palette] {
+  --accent:var(--accent-dark); --gold:var(--gold-dark);
+  --tint:color-mix(in srgb,var(--accent) 11%,transparent);
+  --outline:color-mix(in srgb,var(--accent) 32%,transparent);
+  --dot:color-mix(in srgb,var(--sub) 17%,var(--paper));
+  --line:color-mix(in srgb,var(--ink) 11%,transparent);
+  --danger:#ff9993;
+  color:var(--ink);
+}
+[data-theme=light] [data-palette],body[data-theme=light] {
+  --danger:#b63331;
+  --on:#ffffff;
+  --hover:#06192409;
+  --shadow:#15222c1c;
+}
+[data-palette=emerald] {
+  --paper:#0d1316; --base:#151e21; --panel:#10191c; --surface:#1e2a2e;
+  --raised:#263438; --ink:#eef5f3; --sub:#a0b2b4;
+  --accent-dark:#65dcb6; --on:#062d25; --gold-dark:#f3ba60;
+  --cover:#123f39; --cover-end:#175445;
+}
+[data-palette=sea] {
+  --paper:#06141f; --base:#0a2232; --panel:#081b2b; --surface:#113246;
+  --raised:#193d52; --ink:#e5f8ff; --sub:#a1c2d1;
+  --accent-dark:#55e7d6; --on:#002e35; --gold-dark:#84bcff;
+  --cover:#073758; --cover-end:#095968;
+}
+[data-palette=nocturne] {
+  --paper:#100f1b; --base:#1c192d; --panel:#161425; --surface:#29243e;
+  --raised:#322c4c; --ink:#f7f2ff; --sub:#bcb3d1;
+  --accent-dark:#bfadff; --on:#27174a; --gold-dark:#ebc887;
+  --cover:#30244d; --cover-end:#483571;
+}
+[data-palette=obsidian] {
+  --paper:#111110; --base:#1d1c1c; --panel:#161616; --surface:#2c2a29;
+  --raised:#383433; --ink:#fbf4ee; --sub:#c4b7af;
+  --accent-dark:#f4a87e; --on:#371e12; --gold-dark:#e8d5bc;
+  --cover:#302b29; --cover-end:#584034;
+}
+[data-palette=verdigris] {
+  --paper:#111b19; --base:#1d2e29; --panel:#162520; --surface:#293e36;
+  --raised:#344c43; --ink:#fff5db; --sub:#bacbbd;
+  --accent-dark:#9ed6b9; --on:#123328; --gold-dark:#f6e2b7;
+  --cover:#214339; --cover-end:#395d4c;
+}
+[data-theme=light] [data-palette=emerald],body[data-theme=light][data-palette=emerald] {
+  --paper:#eff3f1; --base:#ffffff; --panel:#f5f8f6; --surface:#f3f6f5;
+  --raised:#ffffff; --ink:#172b2b; --sub:#506768;
+  --accent:#006e53; --gold:#995300;
+}
+[data-theme=light] [data-palette=sea],body[data-theme=light][data-palette=sea] {
+  --paper:#e4f1f6; --base:#fbfeff; --panel:#e8f4f9; --surface:#edf6fa;
+  --raised:#ffffff; --ink:#0a2c40; --sub:#406276;
+  --accent:#006c74; --gold:#205ca2;
+}
+[data-theme=light] [data-palette=nocturne],body[data-theme=light][data-palette=nocturne] {
+  --paper:#eeeaf7; --base:#fdfcff; --panel:#f2effb; --surface:#f5f2fb;
+  --raised:#fff; --ink:#251e3d; --sub:#635879;
+  --accent:#6641a8; --gold:#885b12;
+}
+[data-theme=light] [data-palette=obsidian],body[data-theme=light][data-palette=obsidian] {
+  --paper:#eeeae7; --base:#fffdfa; --panel:#f3efed; --surface:#f7f2ee;
+  --raised:#fff; --ink:#302821; --sub:#695b53;
+  --accent:#9c4723; --gold:#715639;
+}
+[data-theme=light] [data-palette=verdigris],body[data-theme=light][data-palette=verdigris] {
+  --paper:#ebe9db; --base:#fffcf0; --panel:#efefdf; --surface:#f5f3e4;
+  --raised:#fffef6; --ink:#203d33; --sub:#50655a;
+  --accent:#28664f; --gold:#806135;
+}

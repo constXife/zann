@@ -11,6 +11,7 @@ pub(super) struct Selection {
     pub id: Option<String>,
     pub request: u64,
     pub show_loading: bool,
+    pub just_saved: bool,
     pub error: Option<String>,
     cancellation: Option<SessionCancellationHandle>,
 }
@@ -85,7 +86,8 @@ impl State {
         self.reset_detail_interactions();
     }
 
-    fn reset_detail_interactions(&mut self) {
+    pub(super) fn reset_detail_interactions(&mut self) {
+        self.selection.just_saved = false;
         self.copy_generation = self.copy_generation.wrapping_add(1);
         self.reveal_generation = self.reveal_generation.wrapping_add(1);
         if let Some(detail) = self.detail.as_mut() {

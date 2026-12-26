@@ -149,6 +149,7 @@ impl State {
         let request = self.workspace.request;
         self.list_generation = self.list_generation.wrapping_add(1);
         self.searching = false;
+        self.saved_outside = None;
         self.clear_selection();
         self.sync.showing_details = false;
         self.switching_context = true;
@@ -177,10 +178,12 @@ impl State {
         self.next_cursor = None;
         self.total = 0;
         self.counts = ItemCounts::default();
+        self.results = search::Results::default();
         self.query.clear();
         self.applied_query.clear();
         self.dates = Default::default();
         self.applied_dates = None;
+        self.saved_outside = None;
         self.clear_selection();
     }
 

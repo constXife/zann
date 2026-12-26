@@ -1,6 +1,7 @@
 //! Native commands and their single keyboard/menu binding map.
 use super::{keyboard, menu, vault, App, Message, Screen, Shell, Task};
 use std::{collections::HashMap, sync::OnceLock};
+use zann_cosmic::screens::{detail::CopyTarget, editor};
 
 /// Commands in the native header menu. Keeping these separate from messages
 /// lets libcosmic pair them with their keyboard shortcuts.
@@ -8,6 +9,8 @@ use std::{collections::HashMap, sync::OnceLock};
 pub(super) enum Action {
     Create,
     Edit,
+    Save,
+    Copy(CopyTarget),
     Sync,
     Search,
     Lock,
@@ -32,7 +35,15 @@ pub(super) fn key_binds() -> &'static HashMap<menu::KeyBind, Action> {
             modifiers: vec![menu::key_bind::Modifier::Ctrl],
             key: keyboard::Key::Character(character.into()),
         };
+        let alt = |character: &str| menu::KeyBind {
+            modifiers: vec![menu::key_bind::Modifier::Alt],
+            key: keyboard::Key::Character(character.into()),
+        };
         HashMap::from([
+            (bind("s"), Action::Save),
+            (alt("1"), Action::Copy(CopyTarget::Username)),
+            (alt("2"), Action::Copy(CopyTarget::Password)),
+            (alt("3"), Action::Copy(CopyTarget::Code)),
             (bind("n"), Action::Create),
             (bind("e"), Action::Edit),
             (bind("r"), Action::Sync),
@@ -56,6 +67,8 @@ impl App {
                     ..
                 } => match action {
                     Action::Create => state.can_create(),
+                    Action::Save => state.can_save(),
+                    Action::Copy(target) => state.can_copy_field(target),
                     Action::Edit => state.can_edit(),
                     Action::Search => state.can_focus_search(),
                     Action::Sync => true,
@@ -72,6 +85,8 @@ impl App {
         }
         let message = match action {
             Action::Create => Message::Vault(vault::Message::OpenCreate),
+            Action::Save => Message::Vault(vault::Message::Editor(editor::Message::Submit)),
+            Action::Copy(target) => Message::Vault(vault::Message::CopyField(target)),
             Action::Edit => Message::Vault(vault::Message::OpenEdit),
             Action::Sync => Message::Vault(vault::Message::SyncNow),
             Action::Search => Message::Vault(vault::Message::FocusSearch),
@@ -96,6 +111,7 @@ mod tests {
     fn workspace_shortcuts_work_in_russian_and_caps_lock_without_extra_modifiers() {
         for (code, russian, action) in [
             (Code::KeyN, "т", Action::Create),
+            (Code::KeyS, "ы", Action::Save),
             (Code::KeyE, "у", Action::Edit),
             (Code::KeyR, "к", Action::Sync),
             (Code::KeyF, "а", Action::Search),

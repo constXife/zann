@@ -11,7 +11,7 @@
     "builtInUV": "Использовать встроенную проверку пользователя аппаратного ключа",
     "biometricHelp": "Этот биометрический ключ работает только на данном устройстве и может стать недоступен после изменения набора биометрии. Сохраните переносимый способ открытия.",
     "addRecipient": "Добавить способ открытия",
-    "save": "Сохранить зашифрованный бэкап",
+    "save": "Сохранить бэкап…",
     "choose": "Выбрать зашифрованный бэкап",
     "open": "Открыть и проверить",
     "verified": "Проверено записей: {count}. Выберите источник и назначение восстановления.",
@@ -19,7 +19,17 @@
     "target": "Аккаунт сервера для восстановления",
     "selectStorage": "Выберите аккаунт",
     "restore": "Восстановить проверенный бэкап",
-    "imported": "Восстановлено записей: {count}"
+    "imported": "Восстановлено записей: {count}",
+    "sectionTitle": "Зашифрованный бэкап",
+    "sectionDesc": "Переносимый зашифрованный архив .zann с защитой парольной фразой, аппаратным ключом или биометрией.",
+    "createAction": "Создать",
+    "createDesc": "Сохранить переносимую зашифрованную копию хранилищ.",
+    "restoreAction": "Проверить / восстановить",
+    "restoreDesc": "Проверить архив .zann или восстановить записи в аккаунт.",
+    "addAnotherRecipient": "Добавить ещё способ",
+    "unlockMethodSingle": "Способ открытия: {method}",
+    "sourceSingle": "Аккаунт-источник: {storage}",
+    "targetSingle": "Аккаунт назначения: {storage}"
   },
   "export": {
     "securityTitle": "Защита экспорта",
@@ -35,7 +45,10 @@
     "hardware": "Аппаратный ключ",
     "biometric": "Биометрия",
     "pin": "PIN аппаратного ключа (если требуется)",
-    "confirm": "Подтвердить"
+    "confirm": "Подтвердить",
+    "scopeJson": "Экспорт всех записей в незашифрованный JSON.",
+    "scopePasskeys": "Экспорт passkeys в незашифрованный FIDO CXF.",
+    "confirmAndSave": "Подтвердить и сохранить…"
   },
   "app": {
     "title": "Zann Desktop"
@@ -67,7 +80,8 @@
     "continue": "Продолжить",
     "undo": "Отменить",
     "save": "Сохранить",
-    "loading": "Загрузка..."
+    "loading": "Загрузка...",
+    "done": "Готово"
   },
   "sidebar": {
     "collapse": "Свернуть панель",
@@ -324,7 +338,18 @@
     "historyChangeRestore": "Восстановлено",
     "resolveConflict": "Разрешить конфликт",
     "resolveConflictDone": "Конфликт отправлен на синхронизацию",
-    "historyLocalVersion": "Сохранено на устройстве"
+    "historyLocalVersion": "Сохранено на устройстве",
+    "keepEditing": "Продолжить ввод",
+    "discard": "Сбросить",
+    "discardChanges": "Несохранённые изменения будут потеряны.",
+    "allFolders": "Все папки",
+    "allMatches": "Искать во всех записях",
+    "savedOutside": "Сохранено вне текущей выборки",
+    "showSaved": "Показать",
+    "copyUsername": "Скопировать логин",
+    "copyPassword": "Скопировать пароль",
+    "copyCode": "Скопировать одноразовый код",
+    "noFilteredResults": "В текущей выборке нет совпадений."
   },
   "totp": {
     "refreshEvery": "обновляется каждые {seconds}с",
@@ -460,7 +485,7 @@
       "general": "Основные",
       "security": "Безопасность",
       "accounts": "Аккаунты",
-      "backups": "Резервные копии",
+      "backups": "Бэкапы и данные",
       "about": "О программе"
     },
     "general": {
@@ -577,7 +602,40 @@
       "importSyncStart": "Импорт завершен. Синхронизация с сервером...",
       "importSyncDone": "Синхронизация завершена",
       "importSyncFailed": "Ошибка синхронизации",
-      "singleWriterWarning": "Не открывайте один файл хранилища на нескольких устройствах одновременно. Используйте синхронизацию через сервер."
+      "singleWriterWarning": "Не открывайте один файл хранилища на нескольких устройствах одновременно. Используйте синхронизацию через сервер.",
+      "importSectionTitle": "Импорт",
+      "importFromFile": "Импорт из другого менеджера",
+      "importSectionDesc": "Перенести пароли или passkeys из файла в личный сейф.",
+      "importOpenAction": "Импортировать…",
+      "chooseFile": "Выбрать файл…",
+      "importPlainReminder": "Удалите исходный файл после импорта, если он не зашифрован.",
+      "formatAppleCsv": "Apple Passwords (CSV)",
+      "formatPasskeyCxf": "Passkeys — FIDO CXF",
+      "formatPasskeyBitwarden": "Passkeys — Bitwarden JSON",
+      "formatPasskeyKeepassXc": "Passkeys — KeePassXC (.passkey)",
+      "formatPasskeyKeepassXml": "Passkeys — KeePass XML",
+      "unencryptedExportTitle": "Незашифрованный экспорт",
+      "unencryptedExportDesc": "Незашифрованные файлы открывают ваши секреты любому, у кого есть к ним доступ. Для хранения используйте зашифрованный бэкап, а экспортированные файлы удаляйте после переноса.",
+      "exportJsonTitle": "Экспорт хранилища (JSON)",
+      "exportJsonDesc": "Все записи в незашифрованном JSON.",
+      "exportPasskeysTitle": "Экспорт passkeys (FIDO CXF)",
+      "exportPasskeysDesc": "Passkeys из личного сейфа.",
+      "exportButton": "Экспорт…",
+      "exportedSummary": "Сохранено записей: {count} ({path})",
+      "recoveryTitle": "Восстановление устройства",
+      "recoveryDesc": "Локальные зашифрованные снимки и проверка целостности на этом устройстве.",
+      "snapshotsTitle": "Локальные снимки",
+      "lastSnapshot": "Последний снимок: {date}",
+      "noSnapshots": "Снимков пока нет.",
+      "takeSnapshot": "Создать снимок",
+      "restoreAction": "Восстановить",
+      "restoreSnapshotConfirm": "Заменить данные на этом устройстве снимком от {date}? Изменения, сделанные после этого на устройстве, будут удалены.",
+      "restoreSnapshotUndo": "Перед восстановлением будет создан снимок текущего состояния, чтобы действие можно было отменить.",
+      "integrityTitle": "Целостность базы",
+      "integrityDesc": "Расшифровывает каждую запись и сверяет контрольную сумму.",
+      "checkIntegrity": "Проверить",
+      "integrityOk": "Все {items} записей в {vaults} сейфах целы.",
+      "integrityProblems": "Читается {ok} из {checked} записей · найдено проблем: {problems}"
     },
     "about": {
       "version": "Версия",
@@ -897,12 +955,15 @@
     "target": "Личный сейф",
     "selectTarget": "Выберите личный сейф",
     "format": "Формат источника",
-    "choose": "Выбрать файл открытого экспорта",
+    "choose": "Выбрать файл…",
     "import": "Импортировать passkeys",
     "export": "Экспортировать passkeys в открытый CXF",
     "preview": "Найдено passkeys: {count}; пропущено посторонних записей: {ignored}.",
     "result": "Импортировано: {count}; уже существуют: {skipped}.",
-    "load": "Загрузить личные сейфы"
+    "load": "Загрузить личные сейфы",
+    "noVaults": "В текущем аккаунте нет доступных личных сейфов.",
+    "targetSingle": "В личный сейф: {vault}",
+    "exportFrom": "Личный сейф: {vault}"
   },
   "accountPasskey": {
     "signIn": "Войти по passkey / ключу безопасности",

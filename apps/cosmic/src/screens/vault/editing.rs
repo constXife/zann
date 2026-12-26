@@ -28,7 +28,7 @@ impl State {
             Message::Saved(id, _) if *id != self.editing_generation || self.editor.is_none() => {
                 return Outcome::None
             }
-            Message::RefreshedAfterSave(id, list, _)
+            Message::RefreshedAfterSave(id, list, _, _)
                 if *id != self.editing_generation || *list != self.list_generation =>
             {
                 return Outcome::None
@@ -44,8 +44,13 @@ impl State {
                 match editor::State::create(self.preferred_create_type()) {
                     Ok(editor) => {
                         self.clear_selection();
+                        self.saved_outside = None;
+                        self.results.cursor = None;
+                        self.results.focused = false;
+                        let focus = editor.focus_name().map(Message::Editor);
                         self.editor = Some(editor);
                         self.editing_generation = crate::backend::next_view_request();
+                        return Outcome::Task(focus);
                     }
                     Err(error) => self.error = Some(error),
                 }
@@ -58,8 +63,12 @@ impl State {
                 if let Some(detail) = self.detail.as_ref() {
                     match editor::State::edit(detail) {
                         Ok(editor) => {
+                            self.results.focused = false;
+                            self.reset_detail_interactions();
+                            let focus = editor.focus_name().map(Message::Editor);
                             self.editor = Some(editor);
                             self.editing_generation = crate::backend::next_view_request();
+                            return Outcome::Task(focus);
                         }
                         Err(error) => self.error = Some(error),
                     }
@@ -77,6 +86,7 @@ impl State {
                     return Outcome::None;
                 };
                 let state = history::State::new(detail);
+                self.reset_detail_interactions();
                 let item_id = state.item_id().to_string();
                 self.editing_generation = crate::backend::next_view_request();
                 let generation = self.editing_generation;
@@ -195,28 +205,7 @@ impl State {
                     }
                     history::Outcome::Restored(detail) => {
                         self.history = None;
-                        self.install_detail(detail);
-                        self.query.clear();
-                        self.applied_query.clear();
-                        self.dates = Default::default();
-                        self.applied_dates = None;
-                        self.list_generation = self.list_generation.wrapping_add(1);
-                        self.searching = false;
-                        self.error = None;
-                        let facade = session.facade();
-                        let list_generation = self.list_generation;
-                        let refresh_items = cosmic::task::future(async move {
-                            Message::RefreshedAfterSave(
-                                generation,
-                                list_generation,
-                                off_thread(move || local::items(&facade, None, None)).await,
-                            )
-                        });
-                        return Outcome::Task(Task::batch([
-                            refresh_items,
-                            self.load_vaults(session),
-                            self.local_change(session),
-                        ]));
+                        return self.after_save(detail, session);
                     }
                     history::Outcome::Copy(value) => {
                         return Outcome::Copy {
@@ -230,28 +219,7 @@ impl State {
 
             Message::Saved(_, Ok(detail)) => {
                 self.editor = None;
-                self.install_detail(detail);
-                self.query.clear();
-                self.applied_query.clear();
-                self.dates = Default::default();
-                self.applied_dates = None;
-                self.list_generation = self.list_generation.wrapping_add(1);
-                self.searching = false;
-                self.error = None;
-                let facade = session.facade();
-                let list_generation = self.list_generation;
-                let refresh_items = cosmic::task::future(async move {
-                    Message::RefreshedAfterSave(
-                        generation,
-                        list_generation,
-                        off_thread(move || local::items(&facade, None, None)).await,
-                    )
-                });
-                return Outcome::Task(Task::batch([
-                    refresh_items,
-                    self.load_vaults(session),
-                    self.local_change(session),
-                ]));
+                return self.after_save(detail, session);
             }
 
             Message::Saved(_, Err(err)) => {
@@ -260,12 +228,25 @@ impl State {
                 }
             }
 
-            Message::RefreshedAfterSave(_, _, Ok(page)) => {
+            Message::RefreshedAfterSave(_, _, request, Ok(page)) => {
                 self.apply_page(page, true);
                 self.rebuild_nav();
+                if self.selection.request != request {
+                    self.reconcile_selection();
+                } else if let Some(detail) = self
+                    .detail
+                    .as_ref()
+                    .filter(|card| !self.visible().iter().any(|item| item.id == card.id))
+                {
+                    self.saved_outside = Some((detail.id.clone(), detail.title.clone()));
+                    self.clear_selection();
+                }
+                if self.category_needs_prefetch() {
+                    return self.update(Message::LoadMore, session);
+                }
             }
 
-            Message::RefreshedAfterSave(_, _, Err(err)) => {
+            Message::RefreshedAfterSave(_, _, _, Err(err)) => {
                 // The write already succeeded, so keep the new detail visible
                 // and report only the failed list refresh.
                 self.error = Some(err);
@@ -274,5 +255,38 @@ impl State {
             _ => unreachable!("only editing messages reach this handler"),
         }
         Outcome::None
+    }
+
+    fn after_save(&mut self, detail: Detail, session: &Session) -> Outcome {
+        self.install_detail(detail);
+        self.selection.just_saved = true;
+        let request = self.selection.request;
+        let feedback = cosmic::task::future(async move {
+            tokio::time::sleep(FEEDBACK_DURATION).await;
+            Message::ClearSaved(request)
+        });
+        self.list_generation = self.list_generation.wrapping_add(1);
+        self.searching = false;
+        self.error = None;
+        let generation = self.editing_generation;
+        let list_generation = self.list_generation;
+        let facade = session.facade();
+        let query = (!self.applied_query.is_empty()).then(|| self.applied_query.clone());
+        let updated = self.applied_dates;
+        let keeping = self.items.len() as u32;
+        let refresh = cosmic::task::future(async move {
+            Message::RefreshedAfterSave(
+                generation,
+                list_generation,
+                request,
+                off_thread(move || local::refresh_items(&facade, query, updated, keeping)).await,
+            )
+        });
+        Outcome::Task(Task::batch([
+            refresh,
+            feedback,
+            self.load_vaults(session),
+            self.local_change(session),
+        ]))
     }
 }
