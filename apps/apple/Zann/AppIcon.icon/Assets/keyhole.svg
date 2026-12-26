@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 6 88 88" width="1024" height="1024">
+  <!-- The mark of assets/icons/keyhole/app-icon.svg, cropped to its tile. -->
+  <g transform="translate(50.8 49.4) scale(0.80) translate(-49 -51.5) rotate(32 50 54)">
+    <path fill="#65dcb6" fill-rule="evenodd" d="M46 30C34 27 25 35 27 46C39 47 38 60 27 58C15 72 23 95 50 95C77 95 85 72 73 58C62 60 61 47 73 46C75 35 66 27 54 30L54 12H46Z M46 66a8 8 0 1 1 8 0l4 17H42Z"/>
+    <path fill="#f3ba60" d="M44 5Q50 1 56 5L54 19H46Z"/>
+    <path fill="none" stroke="#f3ba60" stroke-width="4" stroke-linecap="round" d="M41 11h18"/>
+  </g>
+</svg>
