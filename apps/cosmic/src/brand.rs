@@ -36,7 +36,7 @@ pub fn mark(size: u16) -> widget::icon::Icon {
     let bytes: &'static [u8] = if theme::is_dark() {
         include_bytes!("../../../assets/icons/keyhole/dark.png")
     } else {
-        include_bytes!("../../../assets/icons/keyhole/128x128.png")
+        include_bytes!("../../../assets/icons/keyhole/light.png")
     };
     widget::icon::from_raster_bytes(bytes).icon().size(size)
 }

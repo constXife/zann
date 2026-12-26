@@ -178,6 +178,12 @@
               install -Dm644 "assets/icons/keyhole/''${src}.png" \
                 "$out/share/icons/hicolor/''${size}x''${size}/apps/com.rlyeh.zann.Cosmic.png"
             done
+            install -Dm644 "assets/icons/keyhole/app-icon.svg" \
+              "$out/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic.svg"
+            install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+              "$out/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic-symbolic.svg"
+            install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+              "$out/share/icons/hicolor/scalable/status/com.rlyeh.zann.Cosmic-symbolic.svg"
             wrapProgram $out/bin/zann-cosmic \
               --prefix LD_LIBRARY_PATH : ${nixpkgs.lib.makeLibraryPath runtimeLibs}
           '';
