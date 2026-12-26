@@ -1,5 +1,4 @@
 .logo {width:32px;aspect-ratio:1;display:block;flex:none;color:var(--accent)}
-.logo.original {transform:scale(1.43)}
 .logo .foil {color:var(--gold);fill:currentColor}
 .logo g[fill=none] .foil {fill:none}
 .wordmark #mast-logo .logo {width:32px;margin:0}
@@ -114,5 +113,4 @@
   .bar-group .chips {display:none}
   .bar-group label.picker {font-size:11px}
 }
-.sizes .logo.original {transform:none}
 .extension .item span:nth-child(2) {overflow-wrap:anywhere}

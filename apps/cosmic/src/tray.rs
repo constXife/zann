@@ -12,6 +12,7 @@ use tokio::sync::watch;
 use crate::i18n::t;
 
 const APP_ID: &str = "com.rlyeh.zann.Cosmic";
+const TRAY_ICON_NAME: &str = "com.rlyeh.zann.Cosmic-symbolic";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Event {
@@ -37,7 +38,7 @@ impl ksni::Tray for ZannTray {
     }
 
     fn icon_name(&self) -> String {
-        APP_ID.into()
+        TRAY_ICON_NAME.into()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -130,5 +131,18 @@ mod tests {
         assert_eq!(*receiver.borrow_and_update(), Event::Unavailable);
         tray.watcher_online();
         assert_eq!(*receiver.borrow_and_update(), Event::Ready);
+    }
+
+    #[test]
+    fn tray_uses_monochrome_symbolic_icon_name() {
+        let (sender, _receiver) = watch::channel(Event::Ready);
+        let tray = ZannTray {
+            sender,
+            open_label: "Open".into(),
+            quit_label: "Quit".into(),
+        };
+        assert_eq!(tray.id(), APP_ID);
+        assert_eq!(tray.icon_name(), TRAY_ICON_NAME);
+        assert!(tray.icon_name().ends_with("-symbolic"));
     }
 }

@@ -1,9 +1,15 @@
 # Product icons
 
-[Keyhole](keyhole/zann.svg) is the Emerald mark used by the gallery and COSMIC.
-Regenerate its PNGs with `bash assets/icons/keyhole/render.sh` (requires
-`rsvg-convert`). The in-window mark follows the theme. The launcher and tray
-use the standard hicolor sizes.
+[Keyhole](keyhole/zann.svg) is the unified Emerald mark used across COSMIC, the
+browser extension, and the UX gallery.
 
-The original PNGs in this directory are still used by the browser extension
-and the gallery comparison.
+- [keyhole/app-icon.svg](keyhole/app-icon.svg) — Emerald tile app icon rendered
+  into `32x32.png`…`icon.png` for desktop launchers, docks, and the browser
+  extension.
+- [keyhole/zann.svg](keyhole/zann.svg) — bare theme-aware mark rendered into
+  `light.png` and `dark.png` for in-window branding.
+- [keyhole/zann-symbolic.svg](keyhole/zann-symbolic.svg) — monochrome symbolic
+  SVG tuned for 16–22px system tray rendering (`com.rlyeh.zann.Cosmic-symbolic`).
+
+Regenerate all derived PNGs with `bash assets/icons/keyhole/render.sh` (requires
+`rsvg-convert`).

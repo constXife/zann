@@ -6,7 +6,6 @@ const logos = {
   contour: ['Контур', 'Четыре ленты складываются в защитный свод.'],
   window: ['Окно', 'Скрипка на фоне ночного окна из рассказа об Эрихе Цанне.'],
   evolution: ['Наследие', 'Щит, скрипка и замок в упрощённом силуэте.'],
-  original: ['Оригинал', 'Иконка в текущих сборках клиентов.'],
 };
 const silhouette =
   'M46 30C34 27 25 35 27 46C39 47 38 60 27 58C15 72 23 95 50 95C77 95 85 72 73 58C62 60 61 47 73 46C75 35 66 27 54 30L54 12H46Z';
@@ -44,6 +43,5 @@ const designs = {
     <circle cx="50" cy="61" r="4"/><path d="M48 61h4l1 8h-6Z"/>`,
 };
 function symbol(key) {
-  if (key === 'original') return '<img class="logo original" src="../../../assets/icons/icon.png" alt="">';
   return `<svg aria-hidden="true" class="logo" viewBox="0 0 100 100" fill="currentColor">${designs[key]}</svg>`;
 }

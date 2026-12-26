@@ -33,4 +33,4 @@ await writeFile(path.join(dist, 'passkey-main-content.js'), `(${installPasskeySh
 await writeFile(path.join(dist, 'passkey-isolated-content.js'), `(${installPasskeyBridge.toString()})();\n`);
 await cp(path.join(here, 'manifest.json'), path.join(dist, 'manifest.json'));
 await mkdir(path.join(dist, 'icons'));
-for (const size of [32, 128]) await cp(path.join(root, `assets/icons/${size}x${size}.png`), path.join(dist, `icons/${size}.png`));
+for (const size of [32, 128]) await cp(path.join(root, `assets/icons/keyhole/${size}x${size}.png`), path.join(dist, `icons/${size}.png`));

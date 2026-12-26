@@ -92,6 +92,12 @@ cosmic-install:
       install -Dm644 "assets/icons/keyhole/${src}.png" \
         "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/com.rlyeh.zann.Cosmic.png"
     done
+    install -Dm644 "assets/icons/keyhole/app-icon.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic.svg"
+    install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic-symbolic.svg"
+    install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/status/com.rlyeh.zann.Cosmic-symbolic.svg"
     install -d "$HOME/.local/share/applications"
     sed "s|^Exec=zann-cosmic$|Exec=$HOME/.local/bin/zann-cosmic|" \
       apps/cosmic/data/com.rlyeh.zann.Cosmic.desktop \
@@ -110,8 +116,13 @@ cosmic-uninstall:
     for size in 32 64 128 256 512; do
       rm -f "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/com.rlyeh.zann.Cosmic.png"
     done
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic.svg"
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic-symbolic.svg"
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/status/com.rlyeh.zann.Cosmic-symbolic.svg"
     command -v update-desktop-database >/dev/null && \
       update-desktop-database "$HOME/.local/share/applications" || true
+    command -v gtk-update-icon-cache >/dev/null && \
+      gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" || true
     echo "removed"
 
 # Generate a private .env once, build the image, migrate Postgres and start the server.

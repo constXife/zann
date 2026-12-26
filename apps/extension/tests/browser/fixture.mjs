@@ -75,7 +75,7 @@ export async function fixture({ matches = 2, allSuggestions = false } = {}) {
   });
   await context.route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>Login fixture</title><link rel="icon" type="image/png" href="/fixture-icon.png"><form><label>Username<input name="username" autocomplete="username"></label><input name="password" type="password" autocomplete="current-password"><input name="otp" autocomplete="one-time-code"><button>Log in</button></form><iframe src="https://evil.test/frame"></iframe>` }));
   await context.route('https://example.test/fixture-icon.png', route =>
-    route.fulfill({ contentType: 'image/png', path: path.join(root, 'assets/icons/32x32.png') }));
+    route.fulfill({ contentType: 'image/png', path: path.join(root, 'assets/icons/keyhole/32x32.png') }));
   const site = await context.newPage(); await site.goto('https://example.test/login');
   const popup = await context.newPage();
   const errors = []; popup.on('pageerror', error => errors.push(error.message));
