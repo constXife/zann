@@ -682,8 +682,10 @@ mod browser;
 mod item_list;
 mod items;
 mod passkey;
+mod site_icon_sync;
 mod site_icons;
 pub use browser::BrowserReadError;
+pub use site_icon_sync::AmbiguousSiteIconCommit;
 mod storages;
 mod vaults;
 

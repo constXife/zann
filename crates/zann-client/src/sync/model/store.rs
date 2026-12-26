@@ -113,6 +113,23 @@ pub trait SyncLocalStore: Send + Sync {
 
     fn load_checkpoint<'a>(&'a self, scope: SyncScope) -> SyncStoreFuture<'a, SyncCheckpoint>;
 
+    fn prepare_site_icons<'a>(
+        &'a self,
+        _scope: SyncScope,
+        _fingerprint: &'a str,
+    ) -> SyncStoreFuture<'a, zann_core::api::site_icons::SiteIconBatch> {
+        Box::pin(async { Err(SyncStoreError::new(SyncStoreErrorKind::Unavailable)) })
+    }
+
+    fn commit_site_icons(
+        self: Arc<Self>,
+        _scope: SyncScope,
+        _fingerprint: String,
+        _commit: zann_core::api::site_icons::SiteIconCommit,
+    ) -> SyncStoreFuture<'static, ()> {
+        Box::pin(async { Err(SyncStoreError::new(SyncStoreErrorKind::Unavailable)) })
+    }
+
     fn load_item_states<'a>(
         &'a self,
         scope: SyncScope,

@@ -17,6 +17,7 @@ pub use zann_db::SqliteFileLocation;
 
 mod master_key;
 mod replica_binding;
+mod site_icon_sync;
 mod target_binding;
 use target_binding::target_binding_from_generation;
 #[cfg(test)]
@@ -1233,6 +1234,28 @@ impl SyncLocalStore for SqliteSyncStore {
 
     fn load_checkpoint<'a>(&'a self, scope: SyncScope) -> SyncStoreFuture<'a, SyncCheckpoint> {
         Box::pin(async move { self.checkpoint(scope).await })
+    }
+
+    fn prepare_site_icons<'a>(
+        &'a self,
+        scope: SyncScope,
+        fingerprint: &'a str,
+    ) -> SyncStoreFuture<'a, zann_core::api::site_icons::SiteIconBatch> {
+        Box::pin(self.load_site_icon_batch(scope, fingerprint))
+    }
+
+    fn commit_site_icons(
+        self: Arc<Self>,
+        scope: SyncScope,
+        fingerprint: String,
+        commit: zann_core::api::site_icons::SiteIconCommit,
+    ) -> SyncStoreFuture<'static, ()> {
+        let worker = Arc::clone(&self);
+        self.dispatch_terminal_mutation(async move {
+            worker
+                .apply_site_icon_batch(scope, &fingerprint, commit)
+                .await
+        })
     }
 
     fn load_item_states<'a>(

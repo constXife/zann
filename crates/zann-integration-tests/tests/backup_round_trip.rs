@@ -207,6 +207,7 @@ async fn canonical_server_backup_preserves_items_metadata_and_encryption_planes(
 mod account_replicas;
 
 mod shared_cache_keys;
+mod site_icon_sync;
 
 mod encrypted_backup_round_trip;
 
