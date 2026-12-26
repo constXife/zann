@@ -10,6 +10,9 @@ browser extension, and the UX gallery.
   `light.png` and `dark.png` for in-window branding.
 - [keyhole/zann-symbolic.svg](keyhole/zann-symbolic.svg) — monochrome symbolic
   SVG tuned for 16–22px system tray rendering (`com.rlyeh.zann.Cosmic-symbolic`).
+- [AppIcon.icon](../../apps/apple/Zann/AppIcon.icon/icon.json) — Icon Composer
+  source of the macOS app icon: the same tile gradient and mark as `app-icon.svg`,
+  while macOS draws the tile shape. Keep both in step when the mark changes.
 
 Regenerate all derived PNGs with `bash assets/icons/keyhole/render.sh` (requires
 `rsvg-convert`).
