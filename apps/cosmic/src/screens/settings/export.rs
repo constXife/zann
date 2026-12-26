@@ -1,14 +1,18 @@
 //! Native confirmation form. Authorization and policy enforcement live in LocalVault.
 use super::*;
-use zann_client::app::local::{ExportFactor, ExportPolicy, ExportSecurity, ExportStepUp};
-use zann_client::app::local::{SessionCancellationHandle, SessionOperation};
+use zann_client::app::local::{
+    ExportFactor, ExportPolicy, ExportSecurity, ExportStepUp, PasskeyTargetSummary,
+    SessionCancellationHandle, SessionOperation,
+};
 use zeroize::Zeroize;
 
 #[derive(Default)]
 pub(super) struct State {
     security: Option<ExportSecurity>,
     target_policy: Option<ExportPolicy>,
-    cxf_target: Option<zann_client::app::local::PasskeyTarget>,
+    cxf_mode: bool,
+    cxf_targets: Vec<PasskeyTargetSummary>,
+    cxf_target_index: Option<usize>,
     visible: bool,
     factor: usize,
     password: String,
@@ -17,10 +21,12 @@ pub(super) struct State {
     generation: u64,
     error: Option<String>,
 }
+
 #[derive(Clone)]
 pub enum Message {
     OpenPolicy,
     Loaded(u64, Result<ExportSecurity, String>),
+    CxfTarget(usize),
     Factor(usize),
     Password(String),
     Pin(String),
@@ -28,16 +34,19 @@ pub enum Message {
     Cancel,
     Finished(u64, Result<Option<BackupExportReport>, String>),
 }
+
 impl std::fmt::Debug for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ExportMessage(<redacted>)")
     }
 }
+
 impl Drop for State {
     fn drop(&mut self) {
         self.cancel();
     }
 }
+
 impl State {
     pub(super) fn cancel(&mut self) {
         if let Some(operation) = self.pending.take() {
@@ -47,16 +56,33 @@ impl State {
         self.password.zeroize();
         self.pin.zeroize();
         self.visible = false;
+        self.cxf_mode = false;
+        self.cxf_targets.clear();
+        self.cxf_target_index = None;
+        self.target_policy = None;
     }
+
+    pub(super) fn is_export_open(&self) -> bool {
+        self.visible && self.target_policy.is_none()
+    }
+
     pub(super) fn open_cxf(
         &mut self,
         session: &Session,
-        target: zann_client::app::local::PasskeyTarget,
+        targets: Vec<PasskeyTargetSummary>,
+        selected: Option<usize>,
     ) -> Task<Message> {
         let task = self.open(session, None);
-        self.cxf_target = Some(target);
+        self.cxf_mode = true;
+        self.cxf_target_index = if targets.is_empty() {
+            None
+        } else {
+            Some(selected.filter(|&i| i < targets.len()).unwrap_or(0))
+        };
+        self.cxf_targets = targets;
         task
     }
+
     pub(super) fn open(
         &mut self,
         session: &Session,
@@ -67,7 +93,6 @@ impl State {
         self.security = None;
         self.error = None;
         self.target_policy = policy;
-        self.cxf_target = None;
         let generation = self.generation;
         let facade = session.facade();
         cosmic::task::future(async move {
@@ -77,6 +102,7 @@ impl State {
             )
         })
     }
+
     pub(super) fn update(
         &mut self,
         message: Message,
@@ -116,6 +142,11 @@ impl State {
                 }
                 Err(error) => self.error = Some(error),
             },
+            Message::CxfTarget(index)
+                if self.pending.is_none() && index < self.cxf_targets.len() =>
+            {
+                self.cxf_target_index = Some(index);
+            }
             Message::Password(value) => {
                 self.password.zeroize();
                 self.password = value;
@@ -129,6 +160,19 @@ impl State {
             Message::Submit
                 if self.visible && self.pending.is_none() && self.security.is_some() =>
             {
+                let cxf_target = if self.cxf_mode {
+                    let Some(target) = self
+                        .cxf_target_index
+                        .and_then(|i| self.cxf_targets.get(i))
+                        .map(|row| row.target.clone())
+                    else {
+                        self.error = Some(t("passkeyExchange.noVaults"));
+                        return (Task::none(), None);
+                    };
+                    Some(target)
+                } else {
+                    None
+                };
                 let password =
                     (!self.password.is_empty()).then(|| std::mem::take(&mut self.password));
                 let mut pin = zeroize::Zeroizing::new(
@@ -146,7 +190,6 @@ impl State {
                 self.pending = Some(cancel);
                 let generation = self.generation;
                 let policy = self.target_policy;
-                let cxf_target = self.cxf_target.clone();
                 let facade = session.facade();
                 return (
                     cosmic::task::future(async move {
@@ -221,51 +264,75 @@ impl State {
         }
         (Task::none(), None)
     }
+
     pub(super) fn security_view(&self) -> Element<'_, Message> {
-        widget::settings::section()
+        let mut section = widget::settings::section()
             .title(t("export.securityTitle"))
             .add(widget::text::caption(t("export.policyHelp")))
-            .add(widget::button::standard(t("export.changePolicy")).on_press(Message::OpenPolicy))
-            .add(if self.target_policy.is_some() {
-                self.view()
-            } else {
-                widget::column::with_capacity(8).into()
-            })
-            .into()
-    }
-    pub(super) fn view(&self) -> Element<'_, Message> {
-        let mut column = widget::column::with_capacity(8).spacing(theme::spacing().space_s);
-        if !self.visible {
-            return column.into();
+            .add(widget::button::standard(t("export.changePolicy")).on_press(Message::OpenPolicy));
+        if self.visible && self.target_policy.is_some() {
+            section = section.add(self.form_view());
         }
-        column = column
-            .push(widget::text::title4(t("export.confirmTitle")))
-            .push(widget::text::caption(t(if self.target_policy.is_some() {
-                "export.policyHelp"
-            } else {
-                "settings.backups.plainWarningDesc"
-            })));
-        if let Some(security) = self.security {
-            if let Some(policy) = self.target_policy {
-                column = column.push(widget::text::caption(t(
-                    if policy == ExportPolicy::PasswordAndHardwareOrBiometric {
-                        "export.enableStrict"
-                    } else {
-                        "export.disableStrict"
-                    },
+        section.into()
+    }
+
+    pub(super) fn export_view(&self) -> Option<Element<'_, Message>> {
+        self.is_export_open().then(|| self.form_view())
+    }
+
+    fn form_view(&self) -> Element<'_, Message> {
+        let spacing = theme::spacing();
+        let mut column = widget::column::with_capacity(10)
+            .spacing(spacing.space_xs)
+            .width(Length::Fill);
+
+        column = column.push(widget::text::title4(t("export.confirmTitle")));
+
+        if let Some(policy) = self.target_policy {
+            column = column.push(widget::text::caption(t(
+                if policy == ExportPolicy::PasswordAndHardwareOrBiometric {
+                    "export.enableStrict"
+                } else {
+                    "export.disableStrict"
+                },
+            )));
+        } else if self.cxf_mode {
+            column = column.push(widget::text::body(t("export.scopePasskeys")));
+            if self.cxf_targets.len() == 1 {
+                column = column.push(widget::text::caption(t_args(
+                    "passkeyExchange.exportFrom",
+                    &[("vault", &self.cxf_targets[0].name)],
                 )));
+            } else if self.cxf_targets.len() > 1 {
+                column = column.push(widget::dropdown(
+                    self.cxf_targets
+                        .iter()
+                        .map(|row| row.name.clone())
+                        .collect::<Vec<_>>(),
+                    self.cxf_target_index,
+                    Message::CxfTarget,
+                ));
             }
+        } else {
+            column = column.push(widget::text::body(t("export.scopeJson")));
+        }
+
+        if let Some(security) = self.security {
             column = column.push(widget::text::caption(t(match security.policy {
                 ExportPolicy::AnyConfiguredFactor => "export.anyFactor",
                 ExportPolicy::PasswordAndHardwareOrBiometric => "export.strictPolicy",
             })));
-            let choices = [
+            let available: Vec<(usize, &'static str)> = [
                 (0, "export.password", true),
                 (1, "export.hardware", security.hardware_available),
                 (2, "export.biometric", security.biometric_available),
-            ];
-            for (index, label, available) in choices {
-                if available {
+            ]
+            .into_iter()
+            .filter_map(|(index, label, ok)| ok.then_some((index, label)))
+            .collect();
+
+            if available.len() > 1 {
+                for (index, label) in available {
                     column = column.push(widget::radio(
                         widget::text::body(t(label)),
                         index,
@@ -294,17 +361,30 @@ impl State {
                     .on_input(Message::Pin),
                 );
             }
-            let mut submit = widget::button::suggested(t("export.confirm"));
+            let confirm_label = if self.target_policy.is_some() {
+                t("export.confirm")
+            } else {
+                t("export.confirmAndSave")
+            };
+            let mut submit = widget::button::suggested(confirm_label);
             if self.pending.is_none() {
                 submit = submit.on_press(Message::Submit);
             }
-            column = column.push(submit);
+            column = column.push(
+                widget::row::with_capacity(2)
+                    .push(submit)
+                    .push(widget::button::standard(t("common.cancel")).on_press(Message::Cancel))
+                    .spacing(spacing.space_xs),
+            );
+        } else {
+            column = column
+                .push(widget::text::caption(t("common.loading")))
+                .push(widget::button::standard(t("common.cancel")).on_press(Message::Cancel));
         }
+
         if let Some(error) = &self.error {
             column = column.push(widget::text::caption(error));
         }
-        column
-            .push(widget::button::standard(t("common.cancel")).on_press(Message::Cancel))
-            .into()
+        column.into()
     }
 }

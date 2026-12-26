@@ -84,7 +84,7 @@ impl App {
         let mut state = vault::State::new(page, None);
         state.set_initial_sync_target(sync_after, session.facade().current_vault_id().is_none());
         state.set_content_width(content_width);
-        state.set_reveal_seconds(self.preferences.auto_hide_reveal_seconds);
+        state.set_timeouts(&self.preferences);
         let load = state.load_vaults(session);
         let auto_sync = state.arm_auto_sync(session);
         *screen = Screen::Vault(Box::new(state));

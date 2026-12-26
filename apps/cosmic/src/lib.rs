@@ -8,6 +8,7 @@
 //! `update(message) -> Outcome`.
 
 pub mod backend;
+pub mod brand;
 pub mod i18n;
 pub mod keyboard_status;
 pub mod preferences;

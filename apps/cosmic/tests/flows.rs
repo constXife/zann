@@ -212,14 +212,24 @@ fn detail_masks_secrets_and_reads_totp() {
     let mut detail = Detail::parse(local::item_get(&facade, login.id.clone()).expect("item_get"))
         .expect("parse");
 
-    let password = detail
+    let password_index = detail
         .fields
         .iter()
-        .find(|field| field.key == "password")
+        .position(|field| field.key == "password")
         .expect("password field");
-    assert!(password.masked, "a password field is masked by default");
-    assert_ne!(password.display_value(false), "hunter2");
-    assert_eq!(password.display_value(true), "hunter2");
+    assert!(
+        detail.fields[password_index].masked,
+        "a password field is masked by default"
+    );
+    assert_ne!(detail.fields[password_index].display_value(), "hunter2");
+    detail.update(zann_cosmic::screens::detail::Message::ToggleReveal(
+        password_index,
+    ));
+    assert_eq!(detail.fields[password_index].display_value(), "hunter2");
+    detail.update(zann_cosmic::screens::detail::Message::ToggleReveal(
+        password_index,
+    ));
+    assert_ne!(detail.fields[password_index].display_value(), "hunter2");
 
     let otp = detail
         .fields

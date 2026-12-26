@@ -1,0 +1,107 @@
+.workspace {display:grid;grid-template-columns:clamp(188px,20%,250px) clamp(275px,31%,395px) minmax(0,1fr);height:100%;min-height:0}
+.workspace>* {min-width:0;min-height:0}
+aside,.list,.detail {display:flex;flex-direction:column}
+aside,.list {border-right:1px solid var(--line)}
+aside {background:var(--panel);padding:0 10px}
+.identity {padding:calc(var(--gap) + 4px) 6px;border-bottom:1px solid var(--line);gap:10px}
+.identity small {margin-top:1px}
+.navitems,.results,.detailbody,.standalone,.formscroll {overflow:auto;min-height:0;overscroll-behavior:contain}
+.navitems,.results {flex:1;padding-block:10px}
+aside button {width:100%;justify-content:start;font-size:.94em;padding:calc(var(--row) * .58) 9px;text-align:left;color:var(--sub)}
+aside button span {flex:1;overflow-wrap:anywhere}
+aside button.chosen {font-weight:650}
+aside button small {color:inherit;font-variant-numeric:tabular-nums}
+aside h4 {padding:var(--gap) 9px 6px}
+aside hr {margin:10px 0}
+.sync {position:relative;border-top:1px solid var(--line);padding:9px 0}
+.sync button {font-size:.83em;gap:6px;overflow-wrap:anywhere}
+.sync svg {color:var(--accent)}
+.sync .popup {bottom:98%;width:210px}
+.list {padding:0 10px}
+.searchbar {position:relative;gap:5px;padding:var(--gap) 3px 0}
+.search {flex:1;min-width:0;display:flex;gap:7px;align-items:center;background:var(--surface);border-radius:9px;border:1px solid var(--line);padding:0 9px;color:var(--sub)}
+.search:focus-within {border-color:var(--accent)}
+.search input[type=search] {padding:8px 0;border:none;background:none;outline:none;color:var(--ink);width:100%}
+.dates {right:0;top:105%}
+.dates button:not(.primary) {justify-content:start}
+.chip {align-self:start;margin-top:8px;padding:4px 8px;font-size:.9em}
+.grouphead {justify-content:space-between;padding:var(--gap) 4px 0}
+.grouphead button {width:29px;min-height:29px}
+.results {display:flex;flex-direction:column;gap:2px}
+.item {padding:var(--row) 10px;width:100%;justify-content:flex-start;text-align:left;gap:12px;min-height:fit-content;flex:none}
+.item>span:nth-child(2),.identity div {flex:1;min-width:0}
+.item strong,.item small,.identity small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item strong {font-weight:620}
+.item small {font-size:.83em;margin-top:3px;font-weight:430}
+.item>.icon {color:var(--gold);fill:currentColor;width:14px}
+.item.selected,.list:focus-within .cursor,.chosen:hover {background:var(--tint);border-color:var(--outline)}
+.item.selected strong,.list:focus-within .cursor strong {color:var(--accent)}
+.mark {display:grid;place-items:center;border-radius:28%;width:2.55em;height:2.55em;background:var(--surface);color:var(--sub);flex:none}
+.mark svg {width:78%;height:78%}
+.mark.vault {color:var(--accent);background:var(--tint)}
+.mark.vault svg {width:62%}
+.atlas {background:#126254;color:#a6f3d2}
+.orbit {background:#5543a5;color:#e6dcff}
+.forma {background:#c94c2c;color:#fff2dc}
+.prism {background:#235ab4;color:#e1f8ff}
+.north {background:#f0bc60;color:#533912}
+.mint {background:#307070;color:#c5ffed}
+.detailbar {padding:var(--gap) var(--gap) 0;color:var(--sub);gap:5px}
+.detailbar span {display:flex;align-items:center;gap:7px;flex:1;font-size:.9em;padding-left:6px}
+.detailbody {padding:0 clamp(16px,2.8cqw,48px) var(--gap);flex:1}
+.detailbody>* {max-width:620px;margin-inline:auto}
+.title {padding:calc(var(--gap)*1.2) 0 calc(var(--gap)*1.5);gap:14px;overflow-wrap:anywhere}
+.title .mark {font-size:1.48em}
+.title small {margin-top:4px}
+.fields,.otp,article,.password>div,.dummy {border:1px solid var(--line);background:var(--surface);border-radius:13px}
+.field {display:flex;align-items:center;padding:0 8px}
+.field+.field {border-top:1px solid var(--line)}
+.field button:first-child,.otp {flex:1;justify-content:space-between;text-align:left;min-width:0;padding:calc(var(--row) + 2px) 9px}
+.field .value {display:block;overflow-wrap:anywhere;margin-top:3px;font-weight:520}
+.mono,.digits {font-family:ui-monospace,monospace;letter-spacing:.05em}
+.field svg,.otp .icon {color:var(--sub)}
+.field .tool {margin-left:2px}
+.field button:hover svg,.otp:hover .icon {color:var(--accent)}
+.otp {display:flex;gap:14px;margin-block:var(--gap);padding-inline:16px;width:100%}
+.otp span {flex:1}.digits {font-size:1.52em;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.timer {width:42px;flex:none;fill:none;color:var(--accent)}
+.timer circle {stroke:var(--line);stroke-width:3;transform:rotate(-90deg);transform-origin:center}
+.timer circle+circle {stroke:currentColor;stroke-linecap:round}
+.timer text {fill:currentColor;font-size:13px;font-weight:650}
+.history {justify-content:space-between;margin-top:var(--gap);flex-wrap:wrap}
+.history button,.disclosure {color:var(--accent);font-size:.92em;padding-inline:0}
+.empty {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:14px;overflow-wrap:anywhere}
+.empty>svg,.state>svg {width:38px;height:38px;color:var(--accent)}
+.shade,.narrow,.mobile-only {display:none}
+@container (max-width:870px){
+  .workspace {grid-template-columns:42% minmax(0,1fr)}
+  aside {display:none}.narrow{display:flex}
+  .drawer aside,.drawer .shade {display:flex;position:absolute;top:40px;bottom:0;left:0;z-index:8;width:min(250px,84%)}
+  .drawer .shade {width:100%;z-index:7;background:#0007;color:transparent}
+}
+@container (max-width:540px){
+  .workspace {grid-template-columns:100%}
+  .mobile-only {display:flex}
+  .detailMode .list,.listMode .detail {display:none}
+  .detailbody {padding-inline:14px}
+  .title {padding-block:var(--gap)}
+}
+@container (max-width:370px){
+  .otp {padding:10px;gap:8px}.timer{width:34px}.digits{font-size:1.25em}
+  .item{padding-inline:6px}
+}
+.item .subtitle {display:flex;gap:4px}
+.subtitle span:first-child {overflow:hidden;text-overflow:ellipsis}
+.subtitle span+span {flex:none}
+.subtitle span+span::before {content:'· '}
+.searchbar:focus-within~.results .selected:not(.cursor) {background:none;border-color:transparent}
+.searchbar:focus-within~.results .selected:not(.cursor) strong {color:var(--ink)}
+.unfilled {padding:7px 14px}
+mark {color:inherit;background:var(--outline);border-radius:3px}
+@container (min-width:541px) and (max-width:605px){
+  .list {padding:0 6px}
+  .item {gap:6px;padding-inline:6px}
+  .item .subtitle {display:grid;gap:0}
+  .subtitle span+span::before {content:none}
+  .detailbody {padding-inline:12px}
+}

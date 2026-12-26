@@ -2,12 +2,13 @@
 //!
 //! Owned by [`super::vault`], which wraps these messages in its own.
 
-use cosmic::iced::{Alignment, Background, Color, Length, Vector};
+use crate::brand;
+use cosmic::iced::{Alignment, Length};
 use cosmic::{theme, widget, Element};
 use zann_client::app::local::ItemDetail;
 use zann_ui_core::{generate_totp, project_item_fields, TotpParams, MASKED_VALUE};
 
-use crate::i18n::{field_label, t, type_label};
+use crate::i18n::{field_label, seconds_label, t};
 
 #[derive(Clone)]
 pub enum Message {
@@ -112,34 +113,49 @@ impl Detail {
             .collect()
     }
 
-    pub fn reset_interactions(&mut self) {
-        self.copied_field = None;
+    pub fn payload_json(&self) -> &str {
+        &self.payload_json
+    }
+
+    pub fn has_totp(&self) -> bool {
+        self.fields.iter().any(|field| field.totp.is_some())
+    }
+
+    pub fn has_revealed(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|field| field.masked && field.revealed)
+    }
+
+    pub fn hide_revealed(&mut self) {
         for field in &mut self.fields {
             field.revealed = false;
         }
     }
 
-    pub fn payload_json(&self) -> &str {
-        &self.payload_json
-    }
-
-    /// Only a one-time code needs the app to keep redrawing.
-    pub fn has_totp(&self) -> bool {
-        self.fields.iter().any(|field| field.totp.is_some())
+    pub fn reset_interactions(&mut self) {
+        self.hide_revealed();
+        self.clear_copy_feedback();
     }
 
     pub fn update(&mut self, message: Message) {
         match message {
             Message::ToggleReveal(index) => {
                 if let Some(field) = self.fields.get_mut(index) {
-                    field.revealed = !field.revealed;
+                    if field.masked {
+                        field.revealed = !field.revealed;
+                    }
                 }
             }
             // The shell owns the clipboard; vault forwards the value upwards.
             // Keeping the index here lets the view acknowledge the exact block
             // without changing its text or geometry.
-            Message::Copy { index, .. } => self.copied_field = Some(index),
+            Message::Copy { index, .. } => self.mark_copied(index),
         }
+    }
+
+    pub(super) fn mark_copied(&mut self, index: usize) {
+        self.copied_field = Some(index);
     }
 
     pub fn copied_field(&self) -> Option<usize> {
@@ -150,46 +166,110 @@ impl Detail {
         self.copied_field = None;
     }
 
-    pub fn view(&self, reveal_all: bool) -> Element<'_, Message> {
-        self.view_with_interactions(reveal_all, true)
+    pub fn view(&self) -> Element<'_, Message> {
+        widget::column::with_capacity(2)
+            .push(widget::text::caption(self.path.clone()).class(brand::muted()))
+            .push(self.view_with_interactions(true))
+            .spacing(theme::spacing().space_s)
+            .into()
     }
 
-    pub fn view_with_interactions(&self, reveal_all: bool, active: bool) -> Element<'_, Message> {
+    pub fn view_with_interactions(&self, active: bool) -> Element<'_, Message> {
         let spacing = theme::spacing();
-        let mut column = widget::column::with_capacity(self.fields.len() + 2)
-            .push(widget::text::caption(format!(
-                "{} · {}",
-                self.path,
-                type_label(&self.type_id)
-            )))
+        let mut column = widget::column::with_capacity(self.fields.len())
             .spacing(spacing.space_s)
             .width(Length::Fill)
             .max_width(super::DETAIL_CONTENT_MAX);
-
+        let mut group = widget::column::with_capacity(self.fields.len() * 2);
+        let mut grouped = false;
         if self.fields.is_empty() {
             column = column.push(widget::text::body(t("items.noFields")));
         }
-
+        // Preserve the shared field order, with a separate panel for each live code.
         for (index, field) in self.fields.iter().enumerate() {
-            column = column.push(field_view(
-                index,
-                field,
-                reveal_all && active,
-                active,
-                self.copied_field == Some(index),
-                spacing.space_xxs,
-            ));
+            let copied = self.copied_field == Some(index);
+            if let Some(params) = &field.totp {
+                if grouped {
+                    column = column.push(panel(group));
+                    group = widget::column::with_capacity(self.fields.len() * 2);
+                    grouped = false;
+                }
+                column = column.push(panel(totp_view(
+                    index,
+                    &field.label,
+                    params,
+                    copied,
+                    active,
+                )));
+                continue;
+            }
+            if grouped {
+                group = group.push(widget::divider::horizontal::default());
+            }
+            group = group.push(field_view(index, field, active, copied));
+            grouped = true;
         }
-
+        if grouped {
+            column = column.push(panel(group));
+        }
         column.into()
+    }
+
+    pub fn has_target(&self, target: CopyTarget) -> bool {
+        self.target_field(target).is_some()
+    }
+
+    fn target_field(&self, target: CopyTarget) -> Option<(usize, &Field)> {
+        self.fields
+            .iter()
+            .enumerate()
+            .find(|(_, field)| match target {
+                CopyTarget::Username => field.key == "username" && field.totp.is_none(),
+                CopyTarget::Password => field.key == "password" && field.totp.is_none(),
+                CopyTarget::Code => field.totp.is_some(),
+            })
+    }
+
+    pub fn shortcut(&self, target: CopyTarget) -> Option<Message> {
+        let (index, field) = self.target_field(target)?;
+        let value = if let Some(params) = &field.totp {
+            generate_totp(params).ok()?.code
+        } else {
+            field.value.clone()
+        };
+        Some(Message::Copy { index, value })
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyTarget {
+    Username,
+    Password,
+    Code,
+}
+
+fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    widget::container(content)
+        .width(Length::Fill)
+        .class(theme::Container::custom(brand::surface))
+        .padding(1)
+        .into()
+}
+
+fn copy_icon(copied: bool) -> widget::icon::Icon {
+    widget::icon::from_name(if copied {
+        "object-select-symbolic"
+    } else {
+        "edit-copy-symbolic"
+    })
+    .size(16)
+    .icon()
+}
+
 impl Field {
-    /// The explicit eye button persists for the configured timeout; holding
-    /// the platform reveal modifier is ephemeral and never mutates that state.
-    pub fn display_value(&self, reveal_all: bool) -> String {
-        if self.masked && !self.revealed && !reveal_all {
+    /// Masked fields stay hidden until explicitly revealed via the eye button.
+    pub fn display_value(&self) -> String {
+        if self.masked && !self.revealed {
             MASKED_VALUE.to_string()
         } else {
             self.value.clone()
@@ -197,190 +277,111 @@ impl Field {
     }
 }
 
-fn field_view(
-    index: usize,
-    field: &Field,
-    reveal_all: bool,
-    active: bool,
-    copied: bool,
-    gap: u16,
-) -> Element<'_, Message> {
-    let rows = widget::column::with_capacity(2)
-        .push(widget::text::caption(field.label.clone()))
-        .spacing(gap);
-
-    if let Some(params) = field.totp.as_ref() {
-        return rows.push(totp_view(index, params, copied, active)).into();
-    }
-
-    let shown = if !active && (field.masked || field.totp.is_some()) {
+fn field_view(index: usize, field: &Field, active: bool, copied: bool) -> Element<'_, Message> {
+    let shown = if !active && field.masked {
         MASKED_VALUE.to_string()
     } else {
-        field.display_value(reveal_all)
+        field.display_value()
     };
-    let shown_revealed = field.revealed || reveal_all;
-
-    let value: Element<'_, Message> = if field.multiline {
-        widget::text::body(shown).into()
+    let value = if field.masked && active && field.revealed {
+        widget::text::monotext(shown)
     } else {
-        widget::text::monotext(shown).into()
+        widget::text::body(shown)
     };
-
-    let copy_content = widget::row::with_capacity(2)
-        .push(widget::container(value).width(Length::Fill))
-        .push(
-            widget::icon::from_name("edit-copy-symbolic")
-                .size(16)
-                .icon(),
-        )
-        .spacing(gap)
+    let rows = widget::column::with_capacity(2)
+        .push(widget::text::caption(field.label.clone()).class(brand::muted()))
+        .push(value)
+        .width(Length::Fill)
+        .spacing(3);
+    let content = widget::row::with_capacity(2)
+        .push(rows)
+        .push(copy_icon(copied))
+        .spacing(8)
         .align_y(Alignment::Center);
-    let copy_block = widget::button::custom(copy_content)
-        .class(copy_block_class(copied))
-        .padding([8, 10])
+    let copy = widget::button::custom(content)
+        .class(brand::row(copied))
+        .padding([12, 16])
         .width(Length::Fill)
         .on_press_maybe(active.then(|| Message::Copy {
             index,
             value: field.value.clone(),
         }));
-
     let mut controls = widget::row::with_capacity(2)
-        .push(copy_block)
-        .spacing(gap)
+        .push(copy)
         .align_y(Alignment::Center);
-
     if field.masked {
+        let shown = active && field.revealed;
         controls = controls.push(
-            widget::button::icon(widget::icon::from_name(if shown_revealed {
-                "image-red-eye-symbolic"
-            } else {
-                "document-properties-symbolic"
-            }))
-            .on_press_maybe(active.then_some(Message::ToggleReveal(index))),
+            widget::container(
+                widget::button::icon(widget::icon::from_name(if shown {
+                    "image-red-eye-symbolic"
+                } else {
+                    "document-properties-symbolic"
+                }))
+                .tooltip(t(if shown {
+                    "items.hideValue"
+                } else {
+                    "items.revealValue"
+                }))
+                .on_press_maybe(active.then_some(Message::ToggleReveal(index))),
+            )
+            .padding([0, 6]),
         );
     }
-
-    rows.push(controls).into()
+    controls.into()
 }
 
-fn totp_view(
+fn totp_view<'a>(
     index: usize,
+    label: &str,
     params: &TotpParams,
     copied: bool,
     active: bool,
-) -> Element<'_, Message> {
-    let spacing = theme::spacing();
-    match generate_totp(params) {
-        Ok(code) => {
-            let split = code.code.len() / 2;
-            let content = widget::row::with_capacity(3)
-                .push(
-                    widget::container(widget::text::title3(if active {
-                        format!("{} {}", &code.code[..split], &code.code[split..])
-                    } else {
-                        MASKED_VALUE.to_string()
-                    }))
-                    .width(Length::Fill),
-                )
-                .push(widget::text::caption(format!(
-                    "{}s",
-                    code.remaining_seconds
-                )))
-                .push(
-                    widget::icon::from_name("edit-copy-symbolic")
-                        .size(16)
-                        .icon(),
-                )
-                .spacing(spacing.space_xs)
-                .align_y(Alignment::Center);
-            widget::button::custom(content)
-                .class(copy_block_class(copied))
-                .padding([8, 10])
-                .width(Length::Fill)
-                .on_press_maybe(active.then_some(Message::Copy {
-                    index,
-                    value: code.code,
-                }))
+) -> Element<'a, Message> {
+    if !active {
+        return widget::container(widget::text::body(MASKED_VALUE))
+            .padding(16)
+            .into();
+    }
+    let code = match generate_totp(params) {
+        Ok(code) => code,
+        Err(err) => {
+            return widget::container(widget::text::caption(err.to_string()))
+                .padding(12)
                 .into()
         }
-        Err(err) => widget::text::caption(format!("invalid one-time code: {err}")).into(),
-    }
-}
-
-#[derive(Clone, Copy)]
-enum CopyBlockVisual {
-    Active,
-    Hovered,
-    Pressed,
-    Disabled,
-}
-
-/// A copyable value should read as a quiet inspector surface, not as a stack
-/// of primary form buttons. Hover makes the affordance clear; copying tints
-/// the same surface without changing any content or geometry.
-fn copy_block_class(copied: bool) -> theme::Button {
-    theme::Button::Custom {
-        active: Box::new(move |focused, theme| {
-            copy_block_style(theme, copied, CopyBlockVisual::Active, focused)
-        }),
-        disabled: Box::new(move |theme| {
-            copy_block_style(theme, copied, CopyBlockVisual::Disabled, false)
-        }),
-        hovered: Box::new(move |focused, theme| {
-            copy_block_style(theme, copied, CopyBlockVisual::Hovered, focused)
-        }),
-        pressed: Box::new(move |focused, theme| {
-            copy_block_style(theme, copied, CopyBlockVisual::Pressed, focused)
-        }),
-    }
-}
-
-fn copy_block_style(
-    theme: &cosmic::Theme,
-    copied: bool,
-    visual: CopyBlockVisual,
-    focused: bool,
-) -> widget::button::Style {
-    let cosmic = theme.cosmic();
-    let component = &cosmic.primary(theme.transparent).component;
-    let accent = Color::from(cosmic.accent_color());
-    let mut accent_fill = accent;
-    accent_fill.a = match visual {
-        CopyBlockVisual::Active | CopyBlockVisual::Disabled => 0.12,
-        CopyBlockVisual::Hovered => 0.16,
-        CopyBlockVisual::Pressed => 0.22,
     };
-
-    let background = if copied {
-        accent_fill
-    } else {
-        Color::from(match visual {
-            CopyBlockVisual::Active => component.base,
-            CopyBlockVisual::Hovered => component.hover,
-            CopyBlockVisual::Pressed => component.pressed,
-            CopyBlockVisual::Disabled => component.disabled,
+    let split = code.code.len() / 2;
+    let digits = format!("{} {}", &code.code[..split], &code.code[split..]);
+    let time = widget::progress_bar::determinate_circular(
+        code.remaining_seconds as f32 / code.period as f32,
+    )
+    .size(36.0)
+    .bar_height(3.0);
+    let content = widget::row::with_capacity(4)
+        .push(time)
+        .push(
+            widget::column::with_capacity(2)
+                .push(widget::text::caption(label.to_owned()).class(brand::muted()))
+                .push(
+                    widget::text::monotext(digits)
+                        .size(22)
+                        .class(brand::accent()),
+                )
+                .spacing(3)
+                .width(Length::Fill),
+        )
+        .push(widget::text::caption(seconds_label(code.remaining_seconds)))
+        .push(copy_icon(copied))
+        .spacing(12)
+        .align_y(Alignment::Center);
+    widget::button::custom(content)
+        .class(brand::row(copied))
+        .padding([12, 16])
+        .width(Length::Fill)
+        .on_press(Message::Copy {
+            index,
+            value: code.code,
         })
-    };
-    let content_color = if matches!(visual, CopyBlockVisual::Disabled) {
-        Color::from(component.on_disabled)
-    } else {
-        Color::from(component.on)
-    };
-
-    widget::button::Style {
-        shadow_offset: Vector::default(),
-        background: Some(Background::Color(background)),
-        border_radius: cosmic.radius_s().into(),
-        border_width: 1.0,
-        border_color: if copied {
-            accent
-        } else {
-            component.divider.into()
-        },
-        outline_width: if focused { 1.0 } else { 0.0 },
-        outline_color: if focused { accent } else { Color::TRANSPARENT },
-        icon_color: Some(if copied { accent } else { content_color }),
-        text_color: Some(content_color),
-        overlay: None,
-    }
+        .into()
 }

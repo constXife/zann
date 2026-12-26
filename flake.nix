@@ -175,7 +175,7 @@
               $out/share/applications/com.rlyeh.zann.Cosmic.desktop
             for pair in 32:32x32 64:64x64 128:128x128 256:128x128@2x 512:icon; do
               size="''${pair%%:*}"; src="''${pair##*:}"
-              install -Dm644 "assets/icons/''${src}.png" \
+              install -Dm644 "assets/icons/keyhole/''${src}.png" \
                 "$out/share/icons/hicolor/''${size}x''${size}/apps/com.rlyeh.zann.Cosmic.png"
             done
             wrapProgram $out/bin/zann-cosmic \
@@ -287,6 +287,7 @@
           OPENSSL_DIR = pkgs.openssl.dev;
           OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
           OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
+          ZANN_COSMIC_SHELL = "1";
         };
       };
     };

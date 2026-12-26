@@ -18,6 +18,7 @@ pub fn view<'a>() -> Element<'a, Message> {
     let spacing = theme::spacing();
     centered(
         widget::column::with_capacity(4)
+            .push(crate::brand::welcome_mark())
             .push(widget::text::title3(t("wizard.title")))
             .push(widget::text::body(t("wizard.subtitle")))
             .push(

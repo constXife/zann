@@ -85,3 +85,23 @@ fn field_changes_and_focus_loss_close_the_generator_without_mutating_other_field
     editor.update(Message::Generator(generator::Message::Generate));
     assert!(editor.draft.fields[0].value.value.is_empty());
 }
+
+#[test]
+fn escape_closes_generator_before_requesting_explicit_discard() {
+    let mut state = State::create("login").unwrap();
+    state.update(Message::Path("test".into()));
+    state.update(Message::OpenGenerator(1));
+    assert!(!state.can_submit());
+    assert!(matches!(state.update(Message::Cancel), Outcome::None));
+    assert!(state.can_submit());
+    assert!(matches!(state.update(Message::Cancel), Outcome::None));
+    assert!(state.confirming);
+    assert!(matches!(state.update(Message::Submit), Outcome::None));
+    assert!(matches!(state.update(Message::Cancel), Outcome::None));
+    assert_eq!(state.draft.path, "test");
+    assert!(state.can_submit());
+    state.update(Message::Cancel);
+    assert!(matches!(state.update(Message::Discard), Outcome::Cancel));
+    let mut blank = State::create("login").unwrap();
+    assert!(matches!(blank.update(Message::Cancel), Outcome::Cancel));
+}

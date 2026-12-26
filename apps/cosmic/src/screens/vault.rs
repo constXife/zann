@@ -52,21 +52,9 @@ mod layout {
     pub const HANDLE: f32 = 5.0;
 }
 
-fn item_icon(type_id: &str) -> &'static str {
-    match type_id {
-        "login" => "dialog-password-symbolic",
-        "note" => "text-x-generic-symbolic",
-        "card" => "payment-card-symbolic",
-        "identity" => "contact-new-symbolic",
-        "api" => "network-server-symbolic",
-        _ => "view-list-symbolic",
-    }
-}
-
-/// How often that is checked. Coarse on purpose: the timeout is minutes, and
-/// each check can cost a query to the authenticator.
+/// Briefly narrow locally while waiting for the final keystroke.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(180);
-const COPY_FEEDBACK: Duration = Duration::from_millis(480);
+const FEEDBACK_DURATION: Duration = Duration::from_millis(1800);
 /// Item summaries are small, but the rendered widget tree is not. Five
 /// backend pages keep scrolling smooth while placing a hard upper bound on
 /// both. Global search remains able to query the entire vault past this cap.
@@ -84,11 +72,13 @@ struct Drag {
 pub struct State {
     vaults: Vec<VaultSummary>,
     selected_vault_id: Option<String>,
-    items: Vec<ItemSummary>,
+    items: Vec<ItemSummaryView>,
     counts: ItemCounts,
     next_cursor: Option<String>,
     total: u64,
     query: String,
+    results: search::Results,
+    saved_outside: Option<(String, String)>,
     search_id: cosmic::iced::widget::Id,
     /// The query that produced `items`. While a newer query is waiting for the
     /// backend, the old page is narrowed locally for responsive typing.
@@ -109,12 +99,10 @@ pub struct State {
     list_error: Option<String>,
     error: Option<String>,
     /// device preferences.
+    clipboard_seconds: u32,
     reveal_seconds: u32,
     reveal_generation: u64,
     copy_generation: u64,
-    /// True only while the platform reveal modifier is physically held.
-    /// Unlike the eye button this is never persisted and is cleared on focus loss.
-    temporary_reveal: bool,
     /// The user's preferred list width. A narrow window may clamp the rendered
     /// width temporarily without throwing this preference away.
     list_width: f32,
@@ -144,8 +132,16 @@ pub enum Message {
     ClearQuery,
     DateFilter(dates::Action),
     ClearFilters,
-    EscapeClearQuery,
+    Escape,
     FocusSearch,
+    SearchFocus(bool),
+    MoveResult(bool),
+    OpenResult,
+    ToggleFilters,
+    ChooseFolder(usize),
+    AllMatches,
+    ShowSaved,
+    CopyField(detail::CopyTarget),
     ListScrolled {
         remaining: f32,
         viewport_height: f32,
@@ -175,7 +171,8 @@ pub enum Message {
     History(history::Message),
     HistoryResponse(u64, history::Message),
     Saved(u64, Result<Detail, String>),
-    RefreshedAfterSave(u64, u64, Result<ItemsPage, String>),
+    RefreshedAfterSave(u64, u64, u64, Result<ItemsPage, String>),
+    ClearSaved(u64),
     ClearCopied(u64),
     HideRevealed(u64),
     /// Whether an enrolled authenticator is still plugged in.
@@ -250,6 +247,8 @@ impl State {
             next_cursor: None,
             total: 0,
             query: String::new(),
+            results: search::Results::default(),
+            saved_outside: None,
             search_id: cosmic::iced::widget::Id::unique(),
             applied_query: String::new(),
             dates: Default::default(),
@@ -266,10 +265,10 @@ impl State {
             switching_context: false,
             list_error: None,
             error: None,
-            reveal_seconds: 20,
+            clipboard_seconds: zann_ui_core::DevicePreferences::default().clipboard_clear_seconds,
+            reveal_seconds: zann_ui_core::DevicePreferences::default().auto_hide_reveal_seconds,
             reveal_generation: 0,
             copy_generation: 0,
-            temporary_reveal: false,
             list_width: layout::LIST_DEFAULT,
             // Enough for the default split until the shell reports its width.
             content_width: layout::LIST_DEFAULT + layout::HANDLE + layout::DETAIL_MIN,
@@ -294,15 +293,16 @@ impl State {
         self.content_width = width;
     }
 
+    pub fn set_timeouts(&mut self, prefs: &zann_ui_core::DevicePreferences) {
+        self.clipboard_seconds = prefs.clipboard_clear_seconds;
+        self.set_reveal_seconds(prefs.auto_hide_reveal_seconds);
+    }
+
     pub fn set_reveal_seconds(&mut self, seconds: u32) {
         self.reveal_seconds = seconds;
         if seconds == 0 {
             self.reveal_generation += 1;
         }
-    }
-
-    pub fn set_temporary_reveal(&mut self, held: bool) {
-        self.temporary_reveal = held;
     }
 
     pub fn hide_editor_revealed(&mut self) {
@@ -325,6 +325,8 @@ impl State {
     pub fn replace_page(&mut self, page: ItemsPage) {
         self.list_generation = self.list_generation.wrapping_add(1);
         self.searching = false;
+        self.results = search::Results::default();
+        self.saved_outside = None;
         self.query.clear();
         self.applied_query.clear();
         self.dates = Default::default();
@@ -348,16 +350,17 @@ impl State {
 
     /// The items the current category, folder and search leave visible.
     pub fn visible(&self) -> Vec<&ItemSummary> {
-        if self.dates.range() != self.applied_dates {
-            return Vec::new();
-        }
-        filtered_indices(
-            &self.items.iter().map(ItemSummaryView).collect::<Vec<_>>(),
-            &self.filter(),
-        )
-        .into_iter()
-        .map(|index| &self.items[index])
-        .collect()
+        self.visible_rows().map(|row| &row.summary).collect()
+    }
+
+    fn visible_rows(&self) -> impl Iterator<Item = &ItemSummaryView> {
+        let ready = self.dates.range() == self.applied_dates;
+        let indices = if ready {
+            filtered_indices(&self.items, &self.filter())
+        } else {
+            Vec::new()
+        };
+        indices.into_iter().map(|index| &self.items[index])
     }
 
     pub fn editing_request_id(&self) -> u64 {
@@ -377,6 +380,9 @@ impl State {
             return;
         }
         self.sync.showing_details = false;
+        self.results.cursor = None;
+        self.saved_outside = None;
+        self.results.pending_open = false;
         self.nav.activate(id);
         self.reconcile_selection();
     }
@@ -397,19 +403,7 @@ impl State {
                 .push(cosmic::iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
 
-        let details_open = self.sync.showing_details;
-        if details_open
-            || (!self.query.is_empty() && self.editor.is_none() && self.history.is_none())
-        {
-            subscriptions.push(event::listen_with(|event, _, _| match event {
-                Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::EscapeClearQuery),
-                _ => None,
-            }));
-        }
-
+        subscriptions.push(self.input_subscription());
         // Keep tracking after the pointer leaves the five-pixel handle.
         if self.drag.is_some() {
             subscriptions.push(event::listen_with(|event, _, _| match event {
@@ -427,7 +421,9 @@ impl State {
     }
 
     pub fn update(&mut self, message: Message, session: &Session) -> Outcome {
-        if matches!(message, Message::Detail(_)) && !self.detail_ready() {
+        if matches!(message, Message::Detail(_))
+            && (!self.detail_ready() || !self.can_focus_search())
+        {
             return Outcome::None;
         }
         match message {
@@ -441,8 +437,15 @@ impl State {
             message @ (Message::QueryInput(_)
             | Message::DateFilter(_)
             | Message::ClearFilters
+            | Message::SearchFocus(_)
+            | Message::MoveResult(_)
+            | Message::OpenResult
+            | Message::ToggleFilters
+            | Message::ChooseFolder(_)
+            | Message::AllMatches
+            | Message::ShowSaved
             | Message::ClearQuery
-            | Message::EscapeClearQuery
+            | Message::Escape
             | Message::ListScrolled { .. }
             | Message::SearchReady(_)
             | Message::SearchLoaded { .. }
@@ -451,7 +454,18 @@ impl State {
 
             Message::FocusSearch => {
                 if self.can_focus_search() {
+                    self.results.focused = true;
+                    self.sync.showing_details = false;
                     return Outcome::Task(widget::text_input::focus(self.search_id.clone()));
+                }
+            }
+            Message::CopyField(target) => {
+                if self.can_copy_field(target) {
+                    if let Some(message) =
+                        self.detail.as_ref().and_then(|card| card.shortcut(target))
+                    {
+                        return self.update(Message::Detail(message), session);
+                    }
                 }
             }
             Message::Select(id) => {
@@ -460,6 +474,8 @@ impl State {
                     && self.history.is_none()
                     && self.visible().iter().any(|item| item.id == id)
                 {
+                    self.results.cursor = None;
+                    self.saved_outside = None;
                     return Outcome::Task(self.load_detail(id, session));
                 }
             }
@@ -483,22 +499,25 @@ impl State {
 
             Message::Detail(detail::Message::Copy { index, value }) => {
                 if let Some(detail) = self.detail.as_mut() {
-                    detail.update(detail::Message::Copy {
-                        index,
-                        value: value.clone(),
-                    });
+                    detail.mark_copied(index);
                 }
+                self.selection.just_saved = false;
                 self.copy_generation = self.copy_generation.wrapping_add(1);
                 let generation = self.copy_generation;
                 return Outcome::Copy {
                     value,
                     feedback: cosmic::task::future(async move {
-                        tokio::time::sleep(COPY_FEEDBACK).await;
+                        tokio::time::sleep(FEEDBACK_DURATION).await;
                         Message::ClearCopied(generation)
                     }),
                 };
             }
 
+            Message::ClearSaved(request) => {
+                if self.selection.request == request {
+                    self.selection.just_saved = false;
+                }
+            }
             Message::ClearCopied(generation) => {
                 if generation != self.copy_generation {
                     return Outcome::None;
@@ -590,11 +609,16 @@ impl State {
 
     fn apply_page(&mut self, page: ItemsPage, replace: bool) {
         self.list_error = None;
+        let items = page.items.into_iter().map(ItemSummaryView::new);
         if replace {
-            self.items = page.items;
+            self.items = items.collect();
         } else {
             let available = ITEM_CACHE_LIMIT.saturating_sub(self.items.len());
-            self.items.extend(page.items.into_iter().take(available));
+            self.items.extend(items.take(available));
+        }
+        self.results.rebuild_folders(&self.items);
+        if replace {
+            self.results.cursor = None;
         }
         self.counts = page.counts;
         self.next_cursor = page.next_cursor;
@@ -645,7 +669,7 @@ impl State {
     fn filter(&self) -> ItemFilter {
         ItemFilter {
             category_id: self.selected_category(),
-            folder: FolderFilter::Any,
+            folder: self.results.folder.clone(),
             query: if self.query.trim() == self.applied_query {
                 String::new()
             } else {
@@ -676,25 +700,47 @@ mod view;
 use view::vault_label;
 pub use view::ListEmptyState;
 
-struct ItemSummaryView<'a>(&'a ItemSummary);
-impl zann_ui_core::ItemLike for ItemSummaryView<'_> {
+struct ItemSummaryView {
+    button_id: cosmic::iced::widget::Id,
+    summary: ItemSummary,
+    favicon: Option<widget::icon::Handle>,
+}
+
+impl ItemSummaryView {
+    fn new(summary: ItemSummary) -> Self {
+        // Reuse the same raster handle across redraws so Iced can cache it.
+        let favicon = summary
+            .favicon_rgba
+            .as_ref()
+            .filter(|pixels| pixels.len() == zann_core::SITE_ICON_RGBA_BYTES)
+            .map(|pixels| widget::icon::from_raster_pixels(16, 16, pixels.clone()));
+        Self {
+            summary,
+            favicon,
+            button_id: cosmic::iced::widget::Id::unique(),
+        }
+    }
+}
+
+impl zann_ui_core::ItemLike for ItemSummaryView {
     fn title(&self) -> &str {
-        &self.0.title
+        &self.summary.title
     }
     fn type_id(&self) -> &str {
-        &self.0.type_id
+        &self.summary.type_id
     }
     fn path(&self) -> &str {
-        &self.0.path
+        &self.summary.path
     }
     fn is_deleted(&self) -> bool {
-        self.0.deleted
+        self.summary.deleted
     }
 }
 
 mod admission;
 mod auto_sync;
 mod editing;
+mod input;
 mod sync_progress;
 mod sync_status;
 

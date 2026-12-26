@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Zann · Design Gallery</title>
+    <link rel="icon" type="image/svg+xml" href="../../../assets/icons/keyhole/zann.svg" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="palettes.css" />
+    <link rel="stylesheet" href="gallery.css" />
+    <link rel="stylesheet" href="vault.css" />
+    <link rel="stylesheet" href="screens.css" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <a href="#vault" data-do="go:vault" class="wordmark"
+        ><div id="mast-logo"></div>
+        Zann <span>Design Gallery</span></a
+      >
+      <div id="controls"></div>
+    </header>
+    <div class="shell">
+      <nav aria-label="Галерея"></nav>
+      <main>
+        <header class="heading">
+          <div>
+            <h1></h1>
+            <p id="summary"></p>
+          </div>
+          <div id="devices"></div>
+        </header>
+        <div id="styles"></div>
+        <div id="stage"></div>
+        <footer></footer>
+      </main>
+    </div>
+    <dialog aria-labelledby="question">
+      <h2 id="question">Отбросить изменения?</h2>
+      <p>Если отбросить изменения, восстановить введённые данные не получится.</p>
+      <div class="row">
+        <button data-do="stay" autofocus>Продолжить ввод</button>
+        <button data-do="discard" class="danger">Отбросить</button>
+      </div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script src="icons.js"></script>
+    <script src="logos.js"></script>
+    <script src="studio.js"></script>
+    <script src="model.js"></script>
+    <script src="vault.js"></script>
+    <script src="editor.js"></script>
+    <script src="screens.js"></script>
+    <script src="actions.js"></script>
+    <script src="input.js"></script>
+    <script src="gallery.js"></script>
+  </body>
+</html>

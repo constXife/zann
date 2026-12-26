@@ -30,7 +30,7 @@ impl App {
 
         let (id, open) = window::open(main_window_settings(self.core.window.is_maximized));
         self.core.set_main_window_id(Some(id));
-        let title = self.set_window_title("zann".to_string(), id);
+        let title = self.set_window_title("Zann".to_string(), id);
         let open = open.map(move |_| match &activation_token {
             Some(token) => cosmic::Action::Cosmic(cosmic::app::Action::Activate(token.clone())),
             None => cosmic::Action::None,

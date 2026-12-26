@@ -137,7 +137,7 @@ just cosmic-uninstall
 ```
 
 That one builds the release binary, installs the desktop entry from `data/` with
-`Exec` rewritten to the absolute path, and uses the shared product icons from `assets/icons` — one owner for every client. The
+`Exec` rewritten to the absolute path, and uses the [Keyhole icons](../../assets/icons/keyhole/zann.svg) from `assets/icons`. The
 binary lands in `~/.local/libexec` and `~/.local/bin/zann-cosmic` is a wrapper,
 because winit `dlopen`s libwayland at startup and a launcher starts `Exec=` with
 none of the dev shell's environment — the bare binary dies with `NoWaylandLib`.
@@ -190,12 +190,21 @@ lock forgets what was due and cancels a sync in flight.
 
 ## Desktop interactions
 
+The window follows the system light or dark preference using [Emerald](../../docs/ux/brand.md).
+System high contrast takes precedence.
+
 - Creating a device-unlock or account-encryption password requires matching
   confirmation; unlock needs one field. Focus starts in the password field.
   Enter advances to confirmation during creation and submits during unlock.
 - `Ctrl+N` creates an item, `Ctrl+E` edits the selection, `Ctrl+R` syncs and
   `Ctrl+F` focuses search. `Ctrl+L` locks, `Ctrl+,` opens settings and `Ctrl+Q`
   quits. The application menu shows these same commands and shortcuts.
+- Use ↑ and ↓ in search, then Enter to open the highlighted result.
+  The filter beside search lists folders in the loaded results.
+- `Alt+1`, `Alt+2` and `Alt+3` copy the selected username, password or
+  one-time code. The regular clipboard clearing policy applies.
+- `Ctrl+S` saves the draft without clearing search. Escape closes the
+  generator or cancels editing. Changes require confirmation to discard.
 
 Browser pairing in Settings → Security shows a **Copy code** button and the
 remaining code lifetime. Copy uses the normal clipboard clear policy; the UI

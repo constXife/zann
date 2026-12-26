@@ -73,7 +73,7 @@ fn replacement_cancels_the_real_core_read_and_current_read_projects_typed_fields
     // The retained payload still opens the canonical edit draft.
     assert!(matches!(
         state.update(vault::Message::OpenEdit, &session),
-        vault::Outcome::None
+        vault::Outcome::Task(_)
     ));
     let _ = state.view();
 }
@@ -90,4 +90,127 @@ fn dropping_the_screen_cancels_a_worker_already_captured_by_its_task() {
     assert!(
         matches!(read_completion(pending), vault::Message::Loaded { result: Err(error), .. } if error.contains("cancelled"))
     );
+}
+
+#[test]
+fn search_focus_moves_to_the_confirmed_result_before_copying() {
+    use vault::Message::*;
+    use zann_cosmic::screens::detail::CopyTarget::*;
+    let (_dir, session) = vault_with_items();
+    let mut state = vault::State::new(local::items(&session.facade(), None, None).unwrap(), None);
+    load_vault_context(&mut state, &session);
+    let second = state.visible()[1].id.clone();
+    state.update(FocusSearch, &session);
+    state.update(MoveResult(true), &session);
+    assert!(!state.can_copy_field(Password));
+    let read = state.update(OpenResult, &session);
+    assert_eq!(state.selected_item_id(), Some(second.as_str()));
+    assert!(matches!(
+        state.update(CopyField(Password), &session),
+        vault::Outcome::None
+    ));
+    state.update(read_completion(read), &session);
+    assert!(state.detail_ready());
+
+    state.update(FocusSearch, &session);
+    state.update(QueryInput("mail".into()), &session);
+    state.update(OpenResult, &session);
+    let read = state.update(
+        SearchLoaded {
+            generation: 1,
+            query: "mail".into(),
+            result: local::items(&session.facade(), None, Some("mail".into())),
+        },
+        &session,
+    );
+    state.update(read_completion(read), &session);
+    for target in [Username, Password, Code] {
+        assert!(
+            matches!(state.update(CopyField(target),&session),vault::Outcome::Copy{value,..} if !value.is_empty())
+        );
+    }
+    assert!(state.detail().unwrap().fields.iter().all(|f| !f.revealed));
+    state.update(OpenEdit, &session);
+    assert!(!state.can_copy_field(Password));
+    assert!(state.can_save());
+    assert!(matches!(
+        state.update(CopyField(Code), &session),
+        vault::Outcome::None
+    ));
+}
+
+#[test]
+fn saving_outside_filtered_results_offers_reopening_only_the_saved_id() {
+    use vault::Message::*;
+    let (_dir, session) = vault_with_items();
+    let all = local::items(&session.facade(), None, None).unwrap();
+    let mut state = vault::State::new(all.clone(), None);
+    load_vault_context(&mut state, &session);
+    state.update(QueryInput("mail".into()), &session);
+    state.update(
+        SearchLoaded {
+            generation: 1,
+            query: "mail".into(),
+            result: local::items(&session.facade(), None, Some("mail".into())),
+        },
+        &session,
+    );
+    state.update(OpenCreate, &session);
+    let generation = state.editing_request_id();
+    let other = all
+        .items
+        .iter()
+        .find(|item| item.type_id != "login")
+        .unwrap();
+    let detail =
+        super::Detail::parse(local::item_get(&session.facade(), other.id.clone()).unwrap())
+            .unwrap();
+    state.update(Saved(generation, Ok(detail)), &session);
+    state.update(
+        RefreshedAfterSave(
+            generation,
+            2,
+            state.detail_request_id(),
+            local::items(&session.facade(), None, Some("mail".into())),
+        ),
+        &session,
+    );
+    assert!(state.detail().is_none());
+    assert_eq!(state.visible().len(), 1);
+    assert!(matches!(
+        state.update(ShowSaved, &session),
+        vault::Outcome::Task(_)
+    ));
+    let read = state.update(
+        SearchLoaded {
+            generation: 3,
+            query: other.title.clone(),
+            result: Ok(all.clone()),
+        },
+        &session,
+    );
+    state.update(read_completion(read), &session);
+    assert_eq!(state.selected_item_id(), Some(other.id.as_str()));
+}
+
+#[test]
+fn folder_filter_and_all_matches_preserve_the_applied_query() {
+    use vault::Message::*;
+    let (_dir, session) = vault_with_items();
+    let mut state = vault::State::new(local::items(&session.facade(), None, None).unwrap(), None);
+    load_vault_context(&mut state, &session);
+    state.update(QueryInput("mail".into()), &session);
+    state.update(
+        SearchLoaded {
+            generation: 1,
+            query: "mail".into(),
+            result: local::items(&session.facade(), None, Some("mail".into())),
+        },
+        &session,
+    );
+    state.update(ChooseFolder(1), &session);
+    assert!(state.visible().is_empty());
+    state.update(AllMatches, &session);
+    assert_eq!(state.visible().len(), 1);
+    assert_eq!(state.visible()[0].title, "mail");
 }

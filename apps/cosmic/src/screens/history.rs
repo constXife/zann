@@ -246,15 +246,22 @@ impl State {
 
     pub fn view(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
+        let display_title = zann_ui_core::item::display_item_title(&self.title);
+        let title_widget: Element<'_, Message> = if display_title != self.title {
+            widget::tooltip(
+                widget::text::caption(display_title),
+                widget::text::body(self.title.clone()),
+                widget::tooltip::Position::Bottom,
+            )
+            .into()
+        } else {
+            widget::text::caption(display_title).into()
+        };
         let header = widget::row::with_capacity(2)
             .push(
                 widget::column::with_capacity(2)
                     .push(widget::text::title4(t("items.historyTimeTravelTitle")))
-                    .push(widget::tooltip(
-                        widget::text::caption(zann_ui_core::item::display_item_title(&self.title)),
-                        widget::text::body(self.title.clone()),
-                        widget::tooltip::Position::Bottom,
-                    ))
+                    .push(title_widget)
                     .width(Length::Fill),
             )
             .push(widget::button::standard(t("common.close")).on_press(Message::Close))
@@ -301,7 +308,7 @@ impl State {
                         t("items.historyVersionTitle"),
                         entry.version
                     )))
-                    .push(detail.view(false).map(Message::Detail))
+                    .push(detail.view().map(Message::Detail))
                     .spacing(spacing.space_s);
 
                 if self.confirming_restore {

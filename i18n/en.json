@@ -11,7 +11,7 @@
     "builtInUV": "Use the security key’s built-in user verification",
     "biometricHelp": "This biometric key works only on this device and may stop working when biometric enrollment changes. Keep a portable unlock method.",
     "addRecipient": "Add unlock method",
-    "save": "Save encrypted backup",
+    "save": "Save backup…",
     "choose": "Choose encrypted backup",
     "open": "Unlock and verify",
     "verified": "Verified {count} items. Choose source and destination to restore.",
@@ -19,7 +19,17 @@
     "target": "Destination server account",
     "selectStorage": "Choose an account",
     "restore": "Restore verified backup",
-    "imported": "Restored {count} items"
+    "imported": "Restored {count} items",
+    "sectionTitle": "Encrypted backup",
+    "sectionDesc": "Portable encrypted .zann archive protected by a passphrase, security key, or biometrics.",
+    "createAction": "Create backup",
+    "createDesc": "Save a portable encrypted copy of your vaults.",
+    "restoreAction": "Verify or restore",
+    "restoreDesc": "Check a .zann archive or restore its items into an account.",
+    "addAnotherRecipient": "Add another method",
+    "unlockMethodSingle": "Unlock method: {method}",
+    "sourceSingle": "Source account: {storage}",
+    "targetSingle": "Destination account: {storage}"
   },
   "export": {
     "securityTitle": "Export security",
@@ -35,7 +45,10 @@
     "hardware": "Security key",
     "biometric": "Biometrics",
     "pin": "Security key PIN (when required)",
-    "confirm": "Confirm"
+    "confirm": "Confirm",
+    "scopeJson": "Exporting all items as unencrypted JSON.",
+    "scopePasskeys": "Exporting passkeys as unencrypted FIDO CXF.",
+    "confirmAndSave": "Confirm & save…"
   },
   "app": {
     "title": "Zann Desktop"
@@ -67,7 +80,8 @@
     "continue": "Continue",
     "undo": "Undo",
     "save": "Save",
-    "loading": "Loading..."
+    "loading": "Loading...",
+    "done": "Done"
   },
   "sidebar": {
     "collapse": "Collapse sidebar",
@@ -324,7 +338,18 @@
     "historyChangeRestore": "Restored",
     "resolveConflict": "Resolve conflict",
     "resolveConflictDone": "Conflict marked for sync",
-    "historyLocalVersion": "Saved on this device"
+    "historyLocalVersion": "Saved on this device",
+    "keepEditing": "Keep editing",
+    "discard": "Discard",
+    "discardChanges": "Your unsaved changes will be lost.",
+    "allFolders": "All folders",
+    "allMatches": "Search all items",
+    "savedOutside": "Saved outside the current results",
+    "showSaved": "Show",
+    "copyUsername": "Copy username",
+    "copyPassword": "Copy password",
+    "copyCode": "Copy one-time code",
+    "noFilteredResults": "No matches in this selection."
   },
   "totp": {
     "refreshEvery": "refresh every {seconds}s",
@@ -460,7 +485,7 @@
       "general": "General",
       "security": "Security",
       "accounts": "Accounts",
-      "backups": "Backups",
+      "backups": "Backups & Data",
       "about": "About"
     },
     "general": {
@@ -577,7 +602,40 @@
       "importSyncStart": "Import completed. Syncing with server...",
       "importSyncDone": "Sync completed",
       "importSyncFailed": "Sync failed",
-      "singleWriterWarning": "Do not open the same vault file on multiple devices simultaneously. Use server sync instead."
+      "singleWriterWarning": "Do not open the same vault file on multiple devices simultaneously. Use server sync instead.",
+      "importSectionTitle": "Import",
+      "importFromFile": "Import from another manager",
+      "importSectionDesc": "Bring passwords or passkeys from a file into a personal vault.",
+      "importOpenAction": "Import from file…",
+      "chooseFile": "Choose file…",
+      "importPlainReminder": "Delete the source file after import if it is unencrypted.",
+      "formatAppleCsv": "Apple Passwords (CSV)",
+      "formatPasskeyCxf": "Passkeys — FIDO CXF",
+      "formatPasskeyBitwarden": "Passkeys — Bitwarden JSON",
+      "formatPasskeyKeepassXc": "Passkeys — KeePassXC (.passkey)",
+      "formatPasskeyKeepassXml": "Passkeys — KeePass XML",
+      "unencryptedExportTitle": "Unencrypted export",
+      "unencryptedExportDesc": "Unencrypted files expose your secrets to anyone with access to them. Prefer an encrypted backup for storage, and delete exported files when finished.",
+      "exportJsonTitle": "Export vault (JSON)",
+      "exportJsonDesc": "All items as unencrypted JSON.",
+      "exportPasskeysTitle": "Export passkeys (FIDO CXF)",
+      "exportPasskeysDesc": "Passkeys from a personal vault.",
+      "exportButton": "Export…",
+      "exportedSummary": "{count} items saved to {path}",
+      "recoveryTitle": "Device recovery",
+      "recoveryDesc": "Local encrypted snapshots and integrity checks for this device.",
+      "snapshotsTitle": "Local snapshots",
+      "lastSnapshot": "Last snapshot: {date}",
+      "noSnapshots": "No snapshots yet.",
+      "takeSnapshot": "Take snapshot",
+      "restoreAction": "Restore",
+      "restoreSnapshotConfirm": "Replace this device's data with the snapshot from {date}? Changes made since then on this device will be removed.",
+      "restoreSnapshotUndo": "The current state is snapshotted first so this restore can be undone.",
+      "integrityTitle": "Database integrity",
+      "integrityDesc": "Decrypts every item and verifies its checksum.",
+      "checkIntegrity": "Check integrity",
+      "integrityOk": "All {items} items in {vaults} vault(s) are intact.",
+      "integrityProblems": "{ok} of {checked} items readable · {problems} problem(s) found"
     },
     "about": {
       "version": "Version",
@@ -897,12 +955,15 @@
     "target": "Personal vault",
     "selectTarget": "Choose a personal vault",
     "format": "Source format",
-    "choose": "Choose plaintext export file",
+    "choose": "Choose file…",
     "import": "Import passkeys",
     "export": "Export passkeys as plaintext CXF",
     "preview": "{count} passkeys found; {ignored} unrelated records ignored.",
     "result": "Imported {count}; {skipped} already present.",
-    "load": "Load personal vaults"
+    "load": "Load personal vaults",
+    "noVaults": "No personal vault is available in the current account.",
+    "targetSingle": "Into personal vault: {vault}",
+    "exportFrom": "Personal vault: {vault}"
   },
   "accountPasskey": {
     "signIn": "Sign in with a passkey / security key",

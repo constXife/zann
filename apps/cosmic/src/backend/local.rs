@@ -190,6 +190,16 @@ pub fn items(
     items_page(facade, cursor, query, None, PAGE_LIMIT)
 }
 
+/// Reloads the current list while keeping at least `loaded` rows visible.
+pub fn refresh_items(
+    facade: &Facade,
+    query: Option<String>,
+    updated: Option<zann_core::UpdatedRange>,
+    loaded: u32,
+) -> Result<ItemsPage, String> {
+    items_page(facade, None, query, updated, loaded.clamp(PAGE_LIMIT, 1000))
+}
+
 pub fn items_page(
     facade: &Facade,
     cursor: Option<String>,

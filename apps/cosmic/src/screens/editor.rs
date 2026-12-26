@@ -40,6 +40,9 @@ enum Mode {
 
 pub struct State {
     mode: Mode,
+    name_id: cosmic::iced::widget::Id,
+    dirty: bool,
+    confirming: bool,
     draft: ItemDraft,
     revealed: Vec<bool>,
     multiline: Vec<Option<widget::text_editor::Content>>,
@@ -64,6 +67,7 @@ pub enum Message {
     Generator(generator::Message),
     AddField,
     RemoveField(usize),
+    Discard,
     Cancel,
     Submit,
 }
@@ -106,6 +110,7 @@ impl fmt::Debug for Message {
             Self::Generator(message) => formatter.debug_tuple("Generator").field(message).finish(),
             Self::AddField => formatter.write_str("AddField"),
             Self::RemoveField(index) => formatter.debug_tuple("RemoveField").field(index).finish(),
+            Self::Discard => formatter.write_str("Discard"),
             Self::Cancel => formatter.write_str("Cancel"),
             Self::Submit => formatter.write_str("Submit"),
         }
@@ -140,6 +145,9 @@ impl State {
         let multiline = draft.fields.iter().map(multiline_content).collect();
         Self {
             mode,
+            name_id: cosmic::iced::widget::Id::unique(),
+            dirty: false,
+            confirming: false,
             draft,
             revealed,
             multiline,
@@ -153,6 +161,14 @@ impl State {
     pub fn hide_revealed(&mut self) {
         self.revealed.fill(false);
         self.generator_field = None;
+    }
+
+    pub(super) fn focus_name(&self) -> cosmic::iced::Task<Message> {
+        widget::text_input::focus(self.name_id.clone())
+    }
+
+    pub(super) fn can_submit(&self) -> bool {
+        !self.busy && !self.confirming && self.generator_field.is_none()
     }
 
     pub fn is_busy(&self) -> bool {
@@ -175,12 +191,35 @@ impl State {
         if self.busy {
             return Outcome::None;
         }
+        if self.confirming {
+            return match message {
+                Message::Discard => Outcome::Cancel,
+                Message::Cancel => {
+                    self.confirming = false;
+                    Outcome::None
+                }
+                _ => Outcome::None,
+            };
+        }
+        self.dirty |= match &message {
+            Message::Path(value) => value != &self.draft.path,
+            Message::MatchMode(_)
+            | Message::MatchPattern(_)
+            | Message::FieldKey(..)
+            | Message::FieldValue(..)
+            | Message::Multiline(..)
+            | Message::FieldKind(..)
+            | Message::AddField
+            | Message::RemoveField(_) => true,
+            _ => false,
+        };
         match message {
             Message::MatchMode(mode) => self.update_match_rules(Some(mode), None),
             Message::MatchPattern(pattern) => self.update_match_rules(None, Some(pattern)),
             Message::Path(value) => self.draft.path = value,
             Message::Type(value) => match self.draft.set_type(value) {
                 Ok(true) => {
+                    self.dirty = true;
                     self.generator_field = None;
                     self.revealed = vec![false; self.draft.fields.len()];
                     self.multiline = self.draft.fields.iter().map(multiline_content).collect();
@@ -245,6 +284,7 @@ impl State {
                         match self.generator.generate() {
                             Ok(value) => {
                                 field.value.value = value.into_string();
+                                self.dirty = true;
                                 self.revealed[index] = false;
                                 self.error = None;
                                 self.generator_field = None;
@@ -273,7 +313,16 @@ impl State {
                     self.multiline.remove(index);
                 }
             }
-            Message::Cancel => return Outcome::Cancel,
+            Message::Cancel => {
+                if self.generator_field.is_some() {
+                    self.generator_field = None;
+                } else if self.dirty {
+                    self.confirming = true;
+                } else {
+                    return Outcome::Cancel;
+                }
+            }
+            Message::Discard => return Outcome::Cancel,
             Message::Submit => match self.save_request() {
                 Ok(request) => {
                     self.set_busy(true);
@@ -312,6 +361,27 @@ impl State {
 
     pub fn view(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
+        if self.confirming {
+            return super::centered(
+                widget::column::with_capacity(3)
+                    .push(widget::text::title4(t("create.discardTitle")))
+                    .push(widget::text::body(t("items.discardChanges")))
+                    .push(
+                        widget::row::with_capacity(2)
+                            .push(
+                                widget::button::suggested(t("items.keepEditing"))
+                                    .on_press(Message::Cancel),
+                            )
+                            .push(
+                                widget::button::destructive(t("items.discard"))
+                                    .on_press(Message::Discard),
+                            )
+                            .spacing(spacing.space_s),
+                    )
+                    .spacing(spacing.space_s)
+                    .width(Length::Shrink),
+            );
+        }
         let type_ids: Vec<_> = editable_field_schemas()
             .map(|(type_id, _)| type_id.as_str())
             .collect();
@@ -329,6 +399,7 @@ impl State {
             .push(widget::text::caption(t("create.itemPath")))
             .push(
                 widget::text_input::text_input(t("create.itemPathHint"), &self.draft.path)
+                    .id(self.name_id.clone())
                     .on_input(Message::Path),
             )
             .push(widget::text::caption(t("create.itemType")))
@@ -361,8 +432,20 @@ impl State {
 
         form =
             form.push(widget::button::standard(t("create.addField")).on_press(Message::AddField));
+
+        let mut layout = widget::column::with_capacity(4)
+            .push(
+                widget::scrollable(
+                    widget::container(form).padding(cosmic::iced::Padding::ZERO.right(12)),
+                )
+                .height(Length::Fill),
+            )
+            .push(widget::divider::horizontal::default())
+            .spacing(spacing.space_s)
+            .width(Length::Fill)
+            .max_width(super::DETAIL_CONTENT_MAX);
         if let Some(error) = self.error.as_ref() {
-            form = form.push(widget::text::caption(error.clone()));
+            layout = layout.push(widget::text::caption(error.clone()));
         }
 
         let mut save = widget::button::suggested(if self.busy {
@@ -370,7 +453,7 @@ impl State {
         } else {
             t("common.save")
         });
-        if !self.busy {
+        if self.can_submit() {
             save = save.on_press(Message::Submit);
         }
         let mut cancel = widget::button::standard(t("common.cancel"));
@@ -378,14 +461,19 @@ impl State {
             cancel = cancel.on_press(Message::Cancel);
         }
 
-        form.push(
-            widget::row::with_capacity(2)
-                .push(cancel)
-                .push(save)
-                .spacing(spacing.space_s)
-                .align_y(Alignment::Center),
-        )
-        .into()
+        layout
+            .push(
+                widget::container(
+                    widget::row::with_capacity(2)
+                        .push(cancel)
+                        .push(save)
+                        .spacing(spacing.space_s)
+                        .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .align_x(Alignment::End),
+            )
+            .into()
     }
 }
 
