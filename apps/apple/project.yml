@@ -17,6 +17,9 @@ targets:
     deploymentTarget: "13.0"
     sources:
       - Zann
+      # The tray mark is the one COSMIC uses, not a copy.
+      - path: ../../assets/icons/keyhole/zann-symbolic.svg
+        buildPhase: resources
     dependencies:
       - package: ZannCoreKit
     # Signing lives in Signing.xcconfig so a local, ignored file can add a team.
