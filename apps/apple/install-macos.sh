@@ -6,6 +6,9 @@ destination=/Applications/Zann.app
 stage=$(mktemp -d /Applications/.zann-install.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 ditto "$source_app" "$stage/Zann.app"
+# An incremental build keeps the bundle's old date, and the Dock then keeps
+# showing the icon it cached for the previous version.
+touch "$stage/Zann.app"
 codesign --verify --strict "$stage/Zann.app"
 
 # Use bundle identity to find running copies, including Xcode build products.
