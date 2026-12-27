@@ -29,8 +29,13 @@ final class MenuBarController: NSObject {
         guard let button = statusItem.button else {
             preconditionFailure("NSStatusItem did not create its button")
         }
-        button.image = NSImage(systemSymbolName: "key.fill", accessibilityDescription: "Zann")
-        button.image?.isTemplate = true
+        guard let mark = Bundle.main.image(forResource: "zann-symbolic") else {
+            preconditionFailure("The app bundle has no menu bar mark")
+        }
+        // A template keeps only the shape, so macOS colors it for the menu bar.
+        mark.isTemplate = true
+        mark.size = NSSize(width: 18, height: 18)
+        button.image = mark
         button.setAccessibilityLabel("Zann")
         button.target = self
         button.action = #selector(clicked)
