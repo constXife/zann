@@ -11,7 +11,13 @@ default = ["full"]
 full = ["remembered", "secret-store", "ctap-hid"]
 # Generic OS credential storage plus the legacy DWK compatibility adapter.
 # This deliberately excludes remembered-unlock and raw-HID/FIDO support.
-secret-store = ["dep:base64", "dep:keyring"]
+secret-store = [
+  "dep:base64",
+  "dep:keyring-core",
+  "dep:apple-native-keyring-store",
+  "dep:windows-native-keyring-store",
+  "dep:zbus-secret-service-keyring-store",
+]
 fido = []
 ctap-hid = ["fido", "dep:blake3", "dep:ctap-hid-fido2"]
 test-support = ["fido", "dep:blake3"]
@@ -39,7 +45,16 @@ zann-crypto = { path = "../zann-crypto", optional = true }
 ctap-hid-fido2 = { version = "3.5", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
-keyring = { version = "2", optional = true }
+keyring-core = { version = "1.1.1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { version = "1.1", default-features = false, optional = true }
 
 [dev-dependencies]
 blake3 = "1"
