@@ -52,13 +52,16 @@ async fn reload(
             .into_response();
     };
 
-    let Ok(rules) = serde_yaml::from_str(&contents) else {
-        tracing::error!(event = "policies_reload_failed", "Invalid policy file");
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "policy_file_invalid"})),
-        )
-            .into_response();
+    let rules = match zann_yaml::from_str(&contents) {
+        Ok(rules) => rules,
+        Err(err) => {
+            tracing::error!(event = "policies_reload_failed", path, error = %err);
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "policy_file_invalid"})),
+            )
+                .into_response();
+        }
     };
 
     let tx = match crate::domains::auth::core::mutation::begin(&state, &identity).await {

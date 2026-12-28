@@ -263,6 +263,11 @@ as native editing. See [the extension build and threat contract](chromium-extens
 `zann-core` contains domain models, invariants, policies and ports. It does not
 know about reqwest, Tauri, libcosmic, Clap, database rows or OS paths.
 
+`zann-yaml` owns the YAML decoding rules and redacted diagnostics shared by
+the server, security profiles and runtime delivery. Its only direct dependencies
+are Serde and the deserializer in `serde-saphyr`. This keeps the standalone
+`zann-client/delivery` feature independent of domain and crypto crates.
+
 `zann-protocol` contains versioned, serde-compatible wire contracts shared by
 server and client transport. It contains no HTTP client, persistence, runtime or
 business orchestration.

@@ -118,7 +118,26 @@ fn invalid_auth_config_fails_fast() {
 
     let err = Settings::from_env_with_options(false).expect_err("config should fail");
     assert!(err.contains("config parse failed"));
-    assert!(err.contains("invite_only"));
+    assert!(err.contains("line ") && err.contains("column "));
+    assert!(!err.contains("invite_only"));
+}
+
+#[test]
+fn duplicate_policy_keys_fail_without_disclosing_configuration() {
+    let file = tempfile::NamedTempFile::new().expect("temporary policy file");
+    std::fs::write(
+        file.path(),
+        "- name: private_marker\n  effect: allow\n  effect: deny\n",
+    )
+    .expect("write policy file");
+    let mut config = ServerConfig::default();
+    let path = file.path().to_str().expect("UTF-8 path");
+    config.policy.file = Some(path.to_owned());
+    let err = env_config::load_policies(&config).expect_err("duplicate effect");
+    assert!(err.contains(path));
+    assert!(err.contains("duplicate YAML key"));
+    assert!(err.contains("line 3, column"));
+    assert!(!err.contains("private_marker"));
 }
 
 #[test]
@@ -334,6 +353,15 @@ fn tracing_otel_config_parses() {
 }
 
 #[test]
+fn bundled_server_configs_deserialize_with_the_runtime_schema() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+    for name in ["ci.yaml", "dev.yaml", "config.example.yaml"] {
+        let path = dir.join(name);
+        env_config::load_config(path.to_str().expect("UTF-8 path")).expect("bundled config");
+    }
+}
+
+#[test]
 fn config_files_do_not_ship_a_master_key() {
     let config_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
     let entries = std::fs::read_dir(&config_dir).expect("read config dir");
@@ -344,7 +372,7 @@ fn config_files_do_not_ship_a_master_key() {
             continue;
         }
         let contents = std::fs::read_to_string(&path).expect("read config file");
-        let parsed: serde_yaml::Value = serde_yaml::from_str(&contents).expect("parse config file");
+        let parsed: serde_json::Value = zann_yaml::from_str(&contents).expect("parse config file");
         assert!(
             parsed
                 .get("server")

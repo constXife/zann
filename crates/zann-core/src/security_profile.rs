@@ -35,8 +35,8 @@ pub struct SecurityProfileRegistry {
 }
 
 impl SecurityProfileRegistry {
-    pub fn from_yaml(contents: &str) -> Result<Self, serde_yaml::Error> {
-        let file: SecurityProfilesFile = serde_yaml::from_str(contents)?;
+    pub fn from_yaml(contents: &str) -> Result<Self, zann_yaml::ParseError> {
+        let file: SecurityProfilesFile = zann_yaml::from_str(contents)?;
         let mut masked_by_default = HashMap::new();
         for (type_id, profile) in &file.profiles {
             let mut set = HashSet::new();

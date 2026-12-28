@@ -68,7 +68,7 @@ pub(super) fn load_config(path: &str) -> Result<ServerConfig, String> {
         warn!(event = "config_read_failed", path, error = %err);
         format!("config read failed ({path}): {err}")
     })?;
-    serde_yaml::from_str(&contents).map_err(|err| {
+    zann_yaml::from_str(&contents).map_err(|err| {
         warn!(event = "config_parse_failed", path, error = %err);
         format!("config parse failed ({path}): {err}")
     })
@@ -556,11 +556,11 @@ pub(super) fn load_policies(config: &ServerConfig) -> Result<PolicySet, String> 
         warn!(event = "policy_read_failed", path, error = %err);
         format!("policy file read failed: {err}")
     })?;
-    serde_yaml::from_str(&contents)
+    zann_yaml::from_str(&contents)
         .map(PolicySet::from_rules)
         .map_err(|err| {
             warn!(event = "policy_parse_failed", path, error = %err);
-            format!("policy parse failed: {err}")
+            format!("policy parse failed ({path}): {err}")
         })
 }
 
@@ -579,9 +579,9 @@ pub(super) fn load_secret_policies(
             warn!(event = "secret_policy_read_failed", path, error = %err);
             format!("secret policy file read failed: {err}")
         })?;
-        let parsed: SecretPoliciesFile = serde_yaml::from_str(&contents).map_err(|err| {
+        let parsed: SecretPoliciesFile = zann_yaml::from_str(&contents).map_err(|err| {
             warn!(event = "secret_policy_parse_failed", path, error = %err);
-            format!("secret policy parse failed: {err}")
+            format!("secret policy parse failed ({path}): {err}")
         })?;
         for (name, policy) in parsed.policies {
             policies.insert(name, policy);

@@ -9,6 +9,7 @@ members = [
   "crates/zann-crypto",
   "crates/zann-passkey",
   "crates/zann-core",
+  "crates/zann-yaml",
   "crates/zann-db",
   "crates/zann-ffi",
   "crates/zann-flows",
