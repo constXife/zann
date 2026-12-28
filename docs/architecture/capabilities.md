@@ -63,7 +63,7 @@ does not authorize another temporary implementation.
 | Account custody and PRF grants (#30) | `zann-crypto::account_access` and `signatures` | native `zann-client::app::account_access`, server public-proof verification | typed custody proofs and verified XChaCha20 wrapping; separate IPC identity | PRF or account key on server, deriving a key from WebAuthn signature, root-wide unlock |
 | Native passkey account workflow (#30) | `zann-client::app::account_access`, journaled session owner; shared Connect policy in `zann-flows::connect` | COSMIC and SQLite local adapter | injected account-ceremony provider, opaque bootstrap, independent DeviceUnlock, verified account-key publication, closed public request journals | shell HTTP, token/key exports, generic JSON config writers, implicit Auth-only downgrade |
 | Chromium account ceremony bridge (#30) | `zann-daemon::account_access` and `engine::account_access`; `zann-client::account_access` port/wire | private Chromium account page and COSMIC native capability | native-selected pairing, exact Noise channel, private document/window admission, browser UV/PRF adapter | website access, browser-initiated native operations, grant signing or recovery authority in JS |
-| Credential storage implementation | `zann-keystore` | `CredentialStore` adapter | platform keystore backends | direct keyring calls in shells; credentials in config or logs |
+| Credential storage implementation | `zann-keystore` | `CredentialStore` adapter | `keyring-core` with Keychain, Credential Manager and Secret Service stores | direct keyring calls in shells; credentials in config or logs |
 | Device unlock password and account keyring | `zann-client::app::unlock` and `app::account_keys`; persistence adapter in `zann-client-sqlite` | native shells and FFI | independent password KEK, stable device root, origin-bound personal/cache envelopes, authenticated shared-only enrollment, verified CAS, canonical sync proof/lease | password-derived account keys at startup; shell crypto; separate snapshot key files |
 | Device unlock ports and hardware enrollment | `zann-keystore` | `zann-client-sqlite::local_vault` via injected `Keystore` and `HardwareAuthenticator` | platform adapters; opt-in test fake | raw HID calls or unlock policy in shells |
 | Credential lifecycle and port | `zann-client::credentials` | remote auth and application session | injected `CredentialStore`, clock and revocation policy | token refresh/selection/serialization in CLI, COSMIC or FFI |
@@ -188,7 +188,7 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   `remote`, whose dependency graph is free of `zann-db`, SQLite and local-vault
   migrations.
 - Shells MUST NOT depend directly on `zann-db`, `zann-keystore`,
-  `zann-crypto`, `reqwest`, `argon2` or `keyring` after their recorded
+  `zann-crypto`, `reqwest`, `argon2` or `keyring` / `keyring-core` after their recorded
   migration exception is removed.
 - `zann-ffi` MAY depend on the application, presentation and DTO crates needed
   to expose bindings. No shared Rust client MAY depend on `zann-ffi`.
@@ -201,12 +201,12 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   SQLite, local-vault migrations or a UI runtime.
 - The `zann-client` `session` feature MUST compose `remote` and `auth-lock`
   explicitly and MUST compile and test without `zann-db`, SQLite,
-  `zann-keystore` or `keyring`. The plain `config` feature exposes only config
+  `zann-keystore` or `keyring` / `keyring-core`. The plain `config` feature exposes only config
   v2 and MUST remain free of `anyhow` and plaintext v1 config APIs.
   `os-credentials` is the boundary that may add the concrete secret-store adapter.
 - The `zann-client` `sync` feature MUST compose `session` and `zann-crypto`
   explicitly while remaining free of `zann-db`, direct SQLx/SQLite persistence, `dirs`,
-  `zann-keystore` and `keyring`. Its injected local port
+  `zann-keystore` and `keyring` / `keyring-core`. Its injected local port
   owns atomic persistence, but the engine owns validation, merge/delete policy
   and exact pending-aware CAS expectations. Push and pull pages are fully validated
   before local I/O; cursor and durable `last_seq` advance only in the page
@@ -317,7 +317,7 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   narrow `ConfigRepository` generation-lease and binding surface,
   `zann-db` with SQLite, `zann-core`, `zann-crypto` and bounded runtime/value
   support such as `uuid`, `chrono` and `tokio`. It MUST NOT depend on
-  `reqwest`, `dirs`, `keyring`, a UI crate or direct
+  `reqwest`, `dirs`, `keyring`, `keyring-core`, a UI crate or direct
   SQLx. Its production constructor binds one absolute `ClientPaths` root to an
   absolute, normalized, private, already-existing regular SQLite file; missing
   files are never created and injected pools remain test-only. The opener
@@ -356,7 +356,7 @@ The following markers in a shell are architectural signals and require either
 removal or an exact migration exception:
 
 - HTTP endpoint literals, bearer header construction and wire response parsing;
-- direct `reqwest`, `argon2`, `keyring`, SQL or database dependencies;
+- direct `reqwest`, `argon2`, `keyring`, `keyring-core`, SQL or database dependencies;
 - reading or writing the shared config filename outside `ConfigRepository`;
 - KDF parameters, ciphertext envelope or checksum algorithms;
 - sync cursor, version, conflict and deletion decisions;
