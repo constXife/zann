@@ -7,7 +7,7 @@ pub use zann_core::secrets::FieldKind;
 use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
 
 mod autofill;
-pub use autofill::{MatchMode, MatchRules, MATCH_RULES_KEY};
+pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY, MAX_WEBSITES};
 
 #[derive(Deserialize)]
 pub struct FieldDefinition {
@@ -226,7 +226,7 @@ impl ItemDraft {
             fields,
             payload,
         };
-        draft.validate_match_rules()?;
+        draft.validate_websites(false)?;
         Ok(draft)
     }
     /// Changing an untouched template may replace its empty fields. Populated
@@ -265,7 +265,6 @@ impl ItemDraft {
     pub fn payload_json(&self) -> Result<String, DraftError> {
         crate::item_policy::ensure_editable(&self.type_id)?;
         crate::item_policy::ensure_editable(&self.payload.type_id)?;
-        self.validate_match_rules()?;
         if self.path.trim().is_empty() {
             return Err(DraftError::Path);
         }
@@ -291,6 +290,7 @@ impl ItemDraft {
             }
             fields.insert(key.into(), field.value.clone());
         }
+        self.validate_websites(true)?;
         let mut payload = self.payload.clone();
         payload.type_id = self.type_id.clone();
         payload.fields = fields;

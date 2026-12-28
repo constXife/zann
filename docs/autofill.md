@@ -11,8 +11,19 @@ and native host are implemented by [the local IPC service](browser-ipc.md) (#199
 the Chromium extension is implemented by [#25](chromium-extension.md). Matching
 does not grant authority to release any secret.
 
-The existing encrypted login payload keeps its typed `url` field. An optional
-text-kind `match_rules` field contains one strict JSON object:
+A login can have up to 16 websites sharing one username, password and TOTP.
+In the Apple or COSMIC editor, use **Add website**, enter a complete HTTPS URL
+and choose a rule for that row. For SSO, use **This host only** on the identity
+provider and **Never fill** on portals that redirect there. Those links remain
+visible in the item. Local search matches unmasked website hosts and returns
+the URL field label. It excludes paths, queries and patterns.
+
+Each website uses a typed URL field and its own text-kind rule in the encrypted
+field map. The first pair is `url` and optional `match_rules`. Subsequent pairs
+are `autofill_url_2` and `autofill_rules_2` through `autofill_url_16` and
+`autofill_rules_16`. The two numbered prefixes are reserved. Pairs are contiguous
+and deleting a row moves each remaining URL together with its rule and metadata.
+Custom URL fields grant no permission. Each rule contains one strict JSON object.
 
 | Mode | Object | Meaning |
 |---|---|---|
@@ -31,11 +42,18 @@ different. Ambiguous separators, credentials, control characters, trailing
 DNS dots and non-HTTP(S) URLs are rejected. HTTP URLs may be compared, but
 fill admission requires HTTPS. No insecure-fill exception is implemented.
 
-A login without `match_rules` uses host mode, including previously saved logins.
-To suggest one login across sibling subdomains, select **Domain including
-subdomains** for that login in the Apple or COSMIC item editor. Explicit rules
-keep their stored meaning. Empty, malformed, oversized, duplicate-key or
-unknown rules fail closed. Changing the default requires no database migration.
+Only the first URL may omit its rule, which means host mode. Additional
+websites require explicit rules. Missing pairs, malformed URLs, invalid rules
+or out-of-range slots fail closed for the whole login. A login without a
+website is ineligible.
+
+An explicitly listed origin (scheme, host and effective port) takes precedence
+over rules from other origins. **Never fill** blocks that entire origin, even
+if another row would admit it. Otherwise any matching rule for the explicit
+origin can admit it. For unlisted origins, domain and regex rules can apply.
+The browser receives one result per login, with the best admitted match's
+quality and saved host. Ties follow saved order. Fill checks the current
+payload again. The vault list uses the first website for the item icon.
 
 `LoginMatcher` is compiled once per candidate. Input URLs are limited to 8192
 bytes; rules to 4096 bytes; regex source to 2048 bytes; regex compilation and

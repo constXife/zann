@@ -59,22 +59,45 @@ struct ItemEditorView: View {
     private var fieldList: some View {
         VStack(alignment: .leading, spacing: 16) {
             fieldRows(editor.mainFieldIndices, labeled: true)
-            if let rules = editor.matchRules {
-                Picker(strings("fields.match_rules"), selection: Binding(
-                    get: { rules.mode },
-                    set: { editor.setMatchRules(mode: $0, pattern: rules.pattern) }
-                )) {
-                    ForEach(ItemEditorModel.matchModes, id: \.mode) { option in
-                        Text(strings(option.label)).tag(option.mode)
+            if let websites = editor.websites {
+                ForEach(Array(websites.sites.enumerated()), id: \.offset) { slot, site in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            fieldRows([Int(site.urlIndex)], labeled: true, labelKey: "fields.url")
+                            Button {
+                                reveal.reset()
+                                editor.removeWebsite(slot)
+                            } label: {
+                                Image(systemName: "minus.circle").appleTouchTarget()
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(strings("autofill.removeWebsite"))
+                        }
+                        Picker(strings("fields.match_rules"), selection: Binding(
+                            get: { site.mode },
+                            set: { editor.setMatchRules(slot, mode: $0, pattern: site.pattern) }
+                        )) {
+                            ForEach(ItemEditorModel.matchModes, id: \.mode) { option in
+                                Text(strings(option.label)).tag(option.mode)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        if site.mode == .regex {
+                            TextField(strings("autofill.pattern"), text: Binding(
+                                get: { site.pattern },
+                                set: { editor.setMatchRules(slot, mode: .regex, pattern: $0) }
+                            ))
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                        }
                     }
                 }
-                .pickerStyle(.menu)
-                if rules.mode == .regex {
-                    TextField(strings("autofill.pattern"), text: Binding(
-                        get: { rules.pattern },
-                        set: { editor.setMatchRules(mode: .regex, pattern: $0) }
-                    ))
+                Button(action: editor.addWebsite) {
+                    Label(strings("autofill.addWebsite"), systemImage: "plus").appleTouchTarget()
                 }
+                .disabled(!websites.canAdd)
             }
             DisclosureGroup(isExpanded: $additionalExpanded) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -97,14 +120,14 @@ struct ItemEditorView: View {
         }
     }
 
-    private func fieldRows(_ indices: [Int], labeled: Bool) -> some View {
+    private func fieldRows(_ indices: [Int], labeled: Bool, labelKey: String? = nil) -> some View {
         VStack(spacing: 0) {
             ForEach(indices, id: \.self) { index in
                 let field = editor.fields[index]
                 if index != indices.first { Divider().padding(.leading, 12) }
                 FieldEditorRow(
                     field: field,
-                    label: labeled ? editor.label(for: field.key).map { strings($0) } : nil,
+                    label: labeled ? (labelKey ?? editor.label(for: field.key)).map { strings($0) } : nil,
                     strings: strings,
                     revealed: reveal.revealed.contains(index),
                     key: binding(field, index, \.key, editor.setKey),

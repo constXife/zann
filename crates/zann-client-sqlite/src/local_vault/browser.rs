@@ -60,7 +60,7 @@ impl LocalVault {
                 continue;
             }
             let matcher = LoginMatcher::from_payload(&row.payload).map_err(policy)?;
-            if let Some(match_quality) = matcher.match_quality(&frame) {
+            if let Some((match_quality, saved_host)) = matcher.best_match(&frame) {
                 let username = row
                     .payload
                     .fields
@@ -82,7 +82,7 @@ impl LocalVault {
                     item_id: row.id.to_string(),
                     title: row.name,
                     username,
-                    saved_host: matcher.saved_host().to_owned(),
+                    saved_host: saved_host.to_owned(),
                     match_quality,
                 });
             }

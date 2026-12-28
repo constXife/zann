@@ -1,7 +1,7 @@
 use regex::Regex;
 use zann_core::secrets::{EncryptedPayload, FieldKind};
 
-use crate::{data, AutofillError, MatchRules, SiteUrl, MATCH_RULES_KEY};
+use crate::{data, login_websites, AutofillError, MatchRules, SiteUrl};
 
 /// Presentation priority among already admitted matches. Never grants access.
 #[derive(
@@ -18,7 +18,9 @@ pub enum MatchQuality {
 
 /// Compile once per candidate, then evaluate bounded browser-supplied URLs.
 /// Carries no password, TOTP, master key or payload reference.
-pub struct LoginMatcher {
+pub struct LoginMatcher(Vec<SiteMatcher>);
+
+struct SiteMatcher {
     site: SiteUrl,
     rules: MatchRules,
     regex: Option<Regex>,
@@ -26,20 +28,52 @@ pub struct LoginMatcher {
 
 impl LoginMatcher {
     pub fn new(site: SiteUrl, rules: MatchRules) -> Result<Self, AutofillError> {
-        let regex = rules.compile_regex()?;
-        Ok(Self { site, rules, regex })
+        Ok(Self(vec![SiteMatcher::new(site, rules)?]))
     }
 
     pub fn from_payload(payload: &EncryptedPayload) -> Result<Self, AutofillError> {
-        let site = Self::login_site(payload)?;
-        let rules = MatchRules::from_field(payload.fields.get(MATCH_RULES_KEY))?;
-        Self::new(site, rules)
+        if payload.type_id != "login" {
+            return Err(AutofillError::Login);
+        }
+        let sites = login_websites(payload.fields.iter().map(|(k, v)| (k.as_str(), v)))?;
+        if sites.is_empty() {
+            return Err(AutofillError::Login);
+        }
+        sites
+            .into_iter()
+            .map(|site| SiteMatcher::new(SiteUrl::parse(&site.url.value)?, site.rules))
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 
-    pub fn saved_host(&self) -> &str {
-        self.site.host()
+    pub fn matches(&self, target: &SiteUrl) -> bool {
+        self.best_match(target).is_some()
     }
 
+    pub fn match_quality(&self, target: &SiteUrl) -> Option<MatchQuality> {
+        self.best_match(target).map(|(quality, _)| quality)
+    }
+
+    /// A saved origin owns its scope. A broad sibling rule cannot override
+    /// Never or an exact path restriction. Ties retain the first saved site.
+    pub fn best_match(&self, target: &SiteUrl) -> Option<(MatchQuality, &str)> {
+        let mut explicit = false;
+        for entry in &self.0 {
+            if entry.site.same_origin(target) {
+                if entry.rules == MatchRules::Never {
+                    return None;
+                }
+                explicit = true;
+            }
+        }
+        self.0
+            .iter()
+            .filter(|entry| !explicit || entry.site.same_origin(target))
+            .filter_map(|entry| Some((entry.match_quality(target)?, entry.site.host())))
+            .min_by_key(|(quality, _)| *quality)
+    }
+
+    /// The primary website supplies the vault list icon.
     pub fn login_site(payload: &EncryptedPayload) -> Result<SiteUrl, AutofillError> {
         if payload.type_id != "login" {
             return Err(AutofillError::Login);
@@ -50,8 +84,15 @@ impl LoginMatcher {
         }
         SiteUrl::parse(&field.value)
     }
+}
 
-    pub fn matches(&self, target: &SiteUrl) -> bool {
+impl SiteMatcher {
+    fn new(site: SiteUrl, rules: MatchRules) -> Result<Self, AutofillError> {
+        let regex = rules.compile_regex()?;
+        Ok(Self { site, rules, regex })
+    }
+
+    fn matches(&self, target: &SiteUrl) -> bool {
         if !self.site.same_transport(target) {
             return false;
         }
@@ -75,7 +116,7 @@ impl LoginMatcher {
         }
     }
 
-    pub fn match_quality(&self, target: &SiteUrl) -> Option<MatchQuality> {
+    fn match_quality(&self, target: &SiteUrl) -> Option<MatchQuality> {
         if !self.matches(target) {
             return None;
         }

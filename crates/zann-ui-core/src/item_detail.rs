@@ -6,6 +6,7 @@ use std::fmt;
 use zann_core::secrets::{EncryptedPayload, FieldKind, PayloadError};
 
 use crate::TotpParams;
+use zann_autofill::{website_field, WebsiteField};
 
 const FIELD_ORDER: &[&str] = &[
     "username", "email", "password", "otp", "totp", "url", "key", "value", "notes",
@@ -74,7 +75,9 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
     let mut fields: Vec<_> = std::mem::take(&mut payload.fields)
         .into_iter()
         .filter(|(key, _)| zann_core::item_policy::ceremony_field_visible(&payload.type_id, key))
-        .map(|(key, mut field)| {
+        .filter_map(|(key, mut field)| {
+            let label =
+                zann_core::item_policy::field_label_key(&payload.type_id, field.kind, &key)?;
             let meta = field.meta.as_ref();
             let is_otp = matches!(field.kind, FieldKind::Otp);
             let masked = meta
@@ -86,8 +89,8 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
             } else {
                 None
             };
-            ItemDetailField {
-                label_key: zann_core::item_policy::field_label_key(field.kind, &key).to_owned(),
+            Some(ItemDetailField {
+                label_key: label.to_owned(),
                 key,
                 value: std::mem::take(&mut field.value),
                 masked,
@@ -96,7 +99,7 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
                     .unwrap_or(matches!(field.kind, FieldKind::Note)),
                 totp,
                 website_url,
-            }
+            })
         })
         .collect();
 
@@ -162,10 +165,17 @@ pub fn payload_totp_params(payload: &EncryptedPayload, key: &str) -> Option<Totp
 
 pub(crate) fn compare_field_keys(left: &str, right: &str) -> std::cmp::Ordering {
     let rank = |key: &str| {
-        FIELD_ORDER
-            .iter()
-            .position(|known| *known == key)
-            .unwrap_or(FIELD_ORDER.len())
+        let (key, index) = match website_field(key) {
+            Some(WebsiteField::Url(index)) => ("url", index),
+            _ => (key, 0),
+        };
+        (
+            FIELD_ORDER
+                .iter()
+                .position(|known| *known == key)
+                .unwrap_or(FIELD_ORDER.len()),
+            index,
+        )
     };
     rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
 }

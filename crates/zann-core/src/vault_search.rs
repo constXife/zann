@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{
-    item_policy::{ceremony_field_visible, field_label_key},
+    item_policy::{ceremony_field_visible, field_label_key, website_field},
     EncryptedPayload, FieldKind,
 };
 
@@ -289,6 +289,7 @@ impl VaultQuery {
         path: &str,
         type_id: &str,
         payload: &EncryptedPayload,
+        website_host: impl Fn(&str) -> Option<String>,
     ) -> Option<SearchMatch> {
         if payload.type_id != type_id {
             return None;
@@ -310,18 +311,35 @@ impl VaultQuery {
             if !ceremony_field_visible(type_id, key) {
                 continue;
             }
-            let display_key = field_label_key(field.kind, key);
+            let Some(display_key) = field_label_key(type_id, field.kind, key) else {
+                continue;
+            };
+            // Only the canonical host is eligible, including links marked Never.
+            // Paths, queries, rule bodies and arbitrary URL fields stay private.
+            let website =
+                type_id == "login" && display_key == "url" && field.kind == FieldKind::Url;
+            let host = if website && field.meta.as_ref().and_then(|m| m.masked) != Some(true) {
+                website_host(&field.value)
+            } else {
+                None
+            };
             let label = self
                 .labels
                 .get(display_key)
                 .map_or(display_key, String::as_str)
                 .to_lowercase();
-            let entered = key.to_lowercase();
+            let entered = if website { display_key } else { key }.to_lowercase();
             for (index, term) in self.terms.iter().enumerate() {
                 let candidate = if label.contains(term) {
                     (label != *term, label.len(), display_key)
                 } else if entered.contains(term) {
-                    (entered != *term, entered.len(), key.as_str())
+                    (
+                        entered != *term,
+                        entered.len(),
+                        if website { display_key } else { key.as_str() },
+                    )
+                } else if host.as_ref().is_some_and(|host| host.contains(term)) {
+                    (true, label.len(), display_key)
                 } else {
                     continue;
                 };
@@ -342,10 +360,11 @@ impl VaultQuery {
             return (!labels.is_empty()).then_some(SearchMatch::Fields(labels));
         }
 
-        // Notes are the only searchable values. Never inspect masked fields,
-        // ceremony internals, arbitrary text values or payload.extra.
+        // Outside the host projection above, only unmasked note values
+        // can supply evidence. Never inspect rule text or payload.extra.
         for (key, field) in &payload.fields {
             if field.kind != FieldKind::Note
+                || (type_id == "login" && website_field(key).is_some())
                 || field.meta.as_ref().and_then(|m| m.masked) == Some(true)
                 || !ceremony_field_visible(&payload.type_id, key)
             {

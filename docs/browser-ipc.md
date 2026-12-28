@@ -129,10 +129,9 @@ its identity/pin; the old key can be revoked in native Settings.
 The only approved-client methods are:
 
 - `query { context, cursor }`: up to 32 candidate logins per indexed SQLite
-  page; only matching item IDs, native match-quality labels, titles and public
-  text-kind usernames (up to
-  256 bytes) leave
-  the service, alongside the selected native scope/generation required to confirm
+  page. Each login appears once with its item ID, best matching saved host and
+  quality, title and public text-kind username (up to 256 bytes). Other saved
+  websites stay local. The response includes the native scope/generation to confirm
   a save destination. Missing websites are ineligible; malformed rules/URLs fail
   closed. No vault scan or per-result database round trip occurs in one call.
 - `fill { context, item_id, gesture, include_totp }`: one explicit signed

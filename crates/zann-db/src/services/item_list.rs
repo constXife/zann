@@ -231,7 +231,11 @@ impl LocalServices<'_> {
             let reason = if row.try_get::<bool, _>("metadata_hit").map_err(list_error)? {
                 SearchMatch::Metadata
             } else if let Some(reason) = payload.as_ref().and_then(|payload| {
-                query.payload_match(&item.name, &item.path, &item.type_id, payload)
+                query.payload_match(&item.name, &item.path, &item.type_id, payload, |value| {
+                    zann_autofill::SiteUrl::parse(value)
+                        .ok()
+                        .map(|url| url.host().to_owned())
+                })
             }) {
                 reason
             } else {
