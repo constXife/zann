@@ -16,6 +16,10 @@ a focused security review.
 
 The current surface covers:
 
+- YAML decoding and error redaction in `crates/zann-yaml/**`. The shared parser
+  accepts one document, rejects duplicate keys and YAML merge keys, and reports
+  only an error category and available source coordinates. Schema validation
+  stays with security profiles, server settings, policies and delivery.
 - Apple path/credential-port composition and blocking-FFI execution in `apps/apple/Zann/Composition/**`,
   desktop service activation in `apps/apple/Zann/Platform/macOS/MacComposition.swift`,
   and native secret adapters in `apps/apple/Zann/Keychain*.swift`;

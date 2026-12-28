@@ -32,11 +32,10 @@ auth:
 policy:
   file: /etc/zann/policies.yaml
 
-secrets:
-  # Optional: password policy definitions file (YAML)
-  # policies_file: /etc/zann/secret-policies.yaml
-  # Optional: default policy name (must exist in policies file)
-  # default_policy: "default"
+# Optional password policies. The default policy must exist in the file.
+# secrets:
+#   policies_file: /etc/zann/secret-policies.yaml
+#   default_policy: "default"
 
 sentry:
   enabled: false

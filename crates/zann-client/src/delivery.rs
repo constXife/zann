@@ -99,7 +99,7 @@ impl DeliveryProfile {
                 DeliveryProfileErrorKind::TooLarge,
             ));
         }
-        serde_yaml::from_str(source)
+        zann_yaml::from_str(source)
             .map_err(|_| DeliveryProfileError::new(DeliveryProfileErrorKind::InvalidYaml))
     }
 }
@@ -264,6 +264,21 @@ mod tests {
                 .kind(),
             DeliveryProfileErrorKind::UnsupportedVersion
         );
+    }
+
+    #[test]
+    fn rejects_ambiguous_profiles_without_echoing_the_input() {
+        for source in [
+            "version: 1\nvault: private_marker\nvault: other\nfiles: []",
+            "version: 1\nvault: private_marker\nfiles: [{secret: a, target: x, target: y}]",
+            "version: 1\n<<: {vault: private_marker}\nfiles: []",
+            "version: 1\nvault: private_marker\nfiles: []\n---\n{}",
+            "version: 1\nvault: null\nfiles: []",
+        ] {
+            let error = DeliveryProfile::from_yaml(source).expect_err("invalid YAML profile");
+            assert_eq!(error.kind(), DeliveryProfileErrorKind::InvalidYaml);
+            assert!(!format!("{error:?}").contains("private_marker"));
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ pub fn load_policy_rules() -> Vec<PolicyRule> {
         .get_or_init(|| {
             let policies_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../config/policies.default.yaml");
-            serde_yaml::from_str(&std::fs::read_to_string(policies_path).expect("policy file"))
+            zann_yaml::from_str(&std::fs::read_to_string(policies_path).expect("policy file"))
                 .expect("parse policies")
         })
         .clone()

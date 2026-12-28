@@ -21,7 +21,6 @@ sentry = "0.36"
 sentry-tracing = "0.36"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_yaml = "0.9"
 schemars = { version = "0.8", features = ["uuid1", "chrono"] }
 sha2 = "0.10"
 blake3 = "1"
@@ -49,6 +48,7 @@ zann-core = { path = "../zann-core", default-features = false }
 zann-autofill = { path = "../zann-autofill" }
 zann-crypto = { path = "../zann-crypto" }
 zann-db = { path = "../zann-db", default-features = false, features = ["postgres"] }
+zann-yaml = { path = "../zann-yaml" }
 zeroize = "1.7"
 tikv-jemalloc-ctl = { version = "0.6", optional = true, features = ["stats"] }
 tikv-jemallocator = { version = "0.6", optional = true, features = ["profiling"] }

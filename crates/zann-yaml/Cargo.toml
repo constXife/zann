@@ -1,0 +1,10 @@
+[package]
+name = "zann-yaml"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[dependencies]
+serde = "1"
+serde-saphyr = { version = "3.2", default-features = false, features = ["deserialize"] }

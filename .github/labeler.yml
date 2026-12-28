@@ -24,6 +24,7 @@
           - "schemas/item_fields.json"
           - "schemas/ui_categories.json"
           - "crates/zann-autofill/**"
+          - "crates/zann-yaml/**"
           - "apps/apple/Zann/Composition/**"
           - "apps/apple/Zann/Platform/macOS/MacComposition.swift"
           - "apps/apple/Zann/KeychainStores.swift"

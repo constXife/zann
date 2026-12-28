@@ -55,6 +55,7 @@ jobs:
               - 'crates/zann-server/**'
               - 'crates/zann-crypto/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-db/**'
               - 'crates/zann-integration-tests/**'
               - 'Cargo.toml'
@@ -65,6 +66,7 @@ jobs:
               - 'crates/zann-server/Dockerfile'
               - 'crates/zann-crypto/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-db/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -84,11 +86,13 @@ jobs:
               - 'crates/zann-autofill/**'
               - 'crates/zann-crypto/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-db/**'
               - 'crates/zann-ui-core/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
             audit_surface:
+              - 'crates/zann-yaml/**'
               - 'crates/zann-core/src/item_policy.rs'
               - 'crates/zann-ui-core/src/item_policy.rs'
               - 'crates/zann-ui-core/src/item_detail.rs'
@@ -263,6 +267,7 @@ jobs:
               - 'crates/zann-client-sqlite/**'
               - 'crates/zann-cli/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-daemon/**'
               - 'crates/zann-passkey/**'
               - 'crates/zann-autofill/**'
@@ -290,6 +295,7 @@ jobs:
               - 'crates/zann-client/**'
               - 'crates/zann-client-sqlite/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-daemon/**'
               - 'crates/zann-passkey/**'
               - 'crates/zann-autofill/**'
@@ -310,6 +316,7 @@ jobs:
               - 'crates/zann-client/**'
               - 'crates/zann-client-sqlite/**'
               - 'crates/zann-core/**'
+              - 'crates/zann-yaml/**'
               - 'crates/zann-daemon/**'
               - 'crates/zann-passkey/**'
               - 'crates/zann-autofill/**'
@@ -425,7 +432,7 @@ jobs:
       - name: Dependency guard
         run: scripts/check-audit-surface-deps.sh
       - name: Clippy (audit-surface)
-        run: cargo clippy -p zann-passkey -p zann-autofill -p zann-crypto -p zann-core -p zann-server -p zann-keystore --all-targets -- -D warnings
+        run: cargo clippy -p zann-yaml -p zann-passkey -p zann-autofill -p zann-crypto -p zann-core -p zann-server -p zann-keystore --all-targets -- -D warnings
       - name: Clippy (client security core)
         run: cargo clippy -p zann-client --no-default-features --features remote,os-credentials --all-targets --locked -- -D warnings
       - name: Clippy (native secret generator and FFI projection)
@@ -449,7 +456,7 @@ jobs:
       - name: Tests (native framing isolation)
         run: cargo test -p zann-client --no-default-features --features native-messaging --test native_messaging --locked
       - name: Tests (audit-surface)
-        run: cargo test -p zann-passkey -p zann-crypto -p zann-autofill -p zann-keystore --locked
+        run: cargo test -p zann-yaml -p zann-passkey -p zann-crypto -p zann-autofill -p zann-keystore --locked
       - name: Tests (pull-only SQLite sync adapter)
         run: cargo test -p zann-client-sqlite --locked
       - name: Tests (SQLite sync and path seams)
