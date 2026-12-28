@@ -377,7 +377,7 @@ check_features() {
       echo "cargo tree failed for the zann-client $surface_label surface" >&2
       exit 2
     fi
-    for forbidden_surface_package in zann-db sqlx-sqlite libsqlite3-sys zann-keystore keyring; do
+    for forbidden_surface_package in zann-db sqlx-sqlite libsqlite3-sys zann-keystore keyring keyring-core; do
       if rg -q "^${forbidden_surface_package} v" "$surface_tree"; then
         record_violation "zann-client $surface_label dependency closure contains $forbidden_surface_package"
       fi

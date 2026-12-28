@@ -25,22 +25,22 @@
   "shared_packages": ["zann-passkey", "zann-client", "zann-client-sqlite", "zann-core", "zann-crypto", "zann-db", "zann-flows", "zann-keystore", "zann-ui-core", "zann-autofill"],
   "forbidden_shared_dependencies": ["clap", "libcosmic", "tauri"],
   "forbidden_direct_dependencies": {
-    "zann-passkey": ["clap", "dirs", "keyring", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "uniffi", "zann-client", "zann-db", "zann-ffi"],
+    "zann-passkey": ["clap", "dirs", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "uniffi", "zann-client", "zann-db", "zann-ffi"],
     "zann-flows": ["clap", "dirs", "libcosmic", "reqwest", "sqlx", "sqlx-core", "sqlx-postgres", "sqlx-sqlite", "tokio", "uniffi", "zann-client", "zann-client-sqlite", "zann-db", "zann-ffi"],
-    "zann-cli": ["argon2", "keyring", "reqwest", "zann-crypto", "zann-db", "zann-ffi"],
+    "zann-cli": ["argon2", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest", "zann-crypto", "zann-db", "zann-ffi"],
     "zann-client": ["argon2"],
-    "zann-client-sqlite": ["argon2", "dirs", "keyring", "reqwest", "sqlx-core", "sqlx-postgres", "sqlx-sqlite"],
+    "zann-client-sqlite": ["argon2", "dirs", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest", "sqlx-core", "sqlx-postgres", "sqlx-sqlite"],
     "zann-core": ["argon2", "sqlx-core", "sqlx-postgres", "sqlx-sqlite"],
-    "zann-cosmic": ["argon2", "keyring", "reqwest", "zann-crypto", "zann-db", "zann-ffi", "zann-keystore"],
+    "zann-cosmic": ["argon2", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest", "zann-crypto", "zann-db", "zann-ffi", "zann-keystore"],
     "zann-ffi": ["argon2", "zann-crypto", "zann-db", "zann-keystore"],
     "zann-db": ["argon2"],
     "zann-keystore": ["argon2"],
     "zann-server": ["argon2"],
     "zann-ui-core": ["argon2", "reqwest", "sqlx-core", "sqlx-postgres", "sqlx-sqlite", "tokio", "zann-client", "zann-db", "zann-ffi"],
-    "zann-daemon": ["keyring", "reqwest", "sqlx-core", "sqlx-sqlite", "zann-db"],
-    "zann-native-host": ["zann-crypto", "zann-core", "zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "keyring", "reqwest"],
+    "zann-daemon": ["keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest", "sqlx-core", "sqlx-sqlite", "zann-db"],
+    "zann-native-host": ["zann-crypto", "zann-core", "zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "reqwest"],
     "zann-autofill": ["reqwest", "tokio", "dirs", "sqlx", "sqlx-core", "sqlx-sqlite", "zann-client", "zann-db", "zann-ffi"],
-    "zann-browser": ["zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "zann-ffi", "reqwest", "tokio", "keyring", "sqlx-core", "sqlx-sqlite"]
+    "zann-browser": ["zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "zann-ffi", "reqwest", "tokio", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "sqlx-core", "sqlx-sqlite"]
   },
   "exceptions": {
     "MIG-005": {
@@ -75,7 +75,7 @@
       "feature": "default",
       "required_members": [],
       "forbidden_members": [],
-      "forbidden_packages": ["clap", "dirs", "keyring", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "uniffi", "libcosmic", "zann-client", "zann-db", "zann-ffi"]
+      "forbidden_packages": ["clap", "dirs", "keyring", "keyring-core", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "uniffi", "libcosmic", "zann-client", "zann-db", "zann-ffi"]
     },
     {
       "package": "zann-flows",
@@ -89,14 +89,14 @@
       "feature": "fido",
       "required_members": [],
       "forbidden_members": ["ctap-hid", "secret-store"],
-      "forbidden_packages": ["keyring", "ctap-hid-fido2", "hidapi"]
+      "forbidden_packages": ["keyring", "keyring-core", "ctap-hid-fido2", "hidapi"]
     },
     {
       "package": "zann-keystore",
       "feature": "remembered",
       "required_members": ["fido", "dep:zann-crypto"],
       "forbidden_members": ["ctap-hid", "secret-store"],
-      "forbidden_packages": ["keyring", "ctap-hid-fido2", "hidapi"]
+      "forbidden_packages": ["keyring", "keyring-core", "ctap-hid-fido2", "hidapi"]
     },
     {
       "package": "zann-cli",
@@ -110,7 +110,7 @@
       "feature": "default",
       "required_members": [],
       "forbidden_members": ["local-vault", "test-support", "dep:zann-keystore", "zann-client/os-credentials"],
-      "forbidden_packages": ["zann-keystore", "keyring", "ctap-hid-fido2", "hidapi"]
+      "forbidden_packages": ["zann-keystore", "keyring", "keyring-core", "ctap-hid-fido2", "hidapi"]
     },
     {
       "package": "zann-core",
@@ -124,49 +124,49 @@
       "feature": "delivery",
       "required_members": [],
       "forbidden_members": ["remote", "session", "sync", "config", "app", "dep:reqwest", "dep:tokio", "dep:zann-core", "dep:zann-crypto", "dep:zann-keystore", "zann-db", "dep:zann-db"],
-      "forbidden_packages": ["reqwest", "tokio", "zann-core", "zann-crypto", "zann-db", "sqlx-core", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring"]
+      "forbidden_packages": ["reqwest", "tokio", "zann-core", "zann-crypto", "zann-db", "sqlx-core", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring", "keyring-core"]
     },
     {
       "package": "zann-client",
       "feature": "config",
       "required_members": [],
       "forbidden_members": ["dep:anyhow", "sqlite", "zann-db", "dep:zann-db", "os-credentials", "zann-keystore", "dep:zann-keystore"],
-      "forbidden_packages": ["anyhow", "zann-db", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring"]
+      "forbidden_packages": ["anyhow", "zann-db", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring", "keyring-core"]
     },
     {
       "package": "zann-client",
       "feature": "session",
       "required_members": ["auth-lock", "remote"],
       "forbidden_members": ["sqlite", "zann-db", "dep:zann-db", "os-credentials", "zann-keystore", "dep:zann-keystore"],
-      "forbidden_packages": ["anyhow", "zann-db", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring"]
+      "forbidden_packages": ["anyhow", "zann-db", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring", "keyring-core"]
     },
     {
       "package": "zann-client",
       "feature": "sync",
       "required_members": ["session", "dep:zann-crypto"],
       "forbidden_members": ["dep:dirs", "dep:sqlx", "sqlite", "zann-db", "dep:zann-db", "os-credentials", "zann-keystore", "dep:zann-keystore"],
-      "forbidden_packages": ["anyhow", "dirs", "zann-db", "sqlx", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring"]
+      "forbidden_packages": ["anyhow", "dirs", "zann-db", "sqlx", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring", "keyring-core"]
     },
     {
       "package": "zann-client",
       "feature": "app",
       "required_members": ["sync", "delivery"],
       "forbidden_members": ["dep:dirs", "dep:sqlx", "sqlite", "zann-db", "dep:zann-db", "os-credentials", "zann-keystore", "dep:zann-keystore"],
-      "forbidden_packages": ["anyhow", "dirs", "zann-db", "sqlx", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring"]
+      "forbidden_packages": ["anyhow", "dirs", "zann-db", "sqlx", "sqlx-sqlite", "libsqlite3-sys", "zann-keystore", "keyring", "keyring-core"]
     },
     {
       "package": "zann-browser",
       "feature": "default",
       "required_members": [],
       "forbidden_members": [],
-      "forbidden_packages": ["zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "reqwest", "tokio", "keyring", "sqlx-core", "sqlx-sqlite", "ring", "openssl"]
+      "forbidden_packages": ["zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "reqwest", "tokio", "keyring", "keyring-core", "sqlx-core", "sqlx-sqlite", "ring", "openssl"]
     },
     {
       "package": "zann-client",
       "feature": "browser-ipc",
       "required_members": ["dep:zann-crypto", "zann-crypto/ipc-transport", "zann-crypto/ipc-pairing"],
       "forbidden_members": ["remote", "config", "app", "session", "sync", "os-credentials"],
-      "forbidden_packages": ["reqwest", "tokio", "keyring", "zann-keystore", "zann-client-sqlite", "zann-db", "sqlx-core", "sqlx-sqlite", "openssl", "ring"]
+      "forbidden_packages": ["reqwest", "tokio", "keyring", "keyring-core", "zann-keystore", "zann-client-sqlite", "zann-db", "sqlx-core", "sqlx-sqlite", "openssl", "ring"]
     },
     {
       "package": "zann-crypto",
@@ -180,21 +180,21 @@
       "feature": "default",
       "required_members": [],
       "forbidden_members": ["standalone"],
-      "forbidden_packages": ["zann-client-sqlite", "zann-db", "sqlx-core", "sqlx-sqlite", "keyring", "hidapi"]
+      "forbidden_packages": ["zann-client-sqlite", "zann-db", "sqlx-core", "sqlx-sqlite", "keyring", "keyring-core", "hidapi"]
     },
     {
       "package": "zann-native-host",
       "feature": "default",
       "required_members": [],
       "forbidden_members": [],
-      "forbidden_packages": ["zann-core", "zann-crypto", "zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "keyring", "reqwest", "tokio", "sqlx-core", "sqlx-sqlite"]
+      "forbidden_packages": ["zann-core", "zann-crypto", "zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "keyring", "keyring-core", "reqwest", "tokio", "sqlx-core", "sqlx-sqlite"]
     },
     {
       "package": "zann-autofill",
       "feature": "default",
       "required_members": [],
       "forbidden_members": [],
-      "forbidden_packages": ["clap", "dirs", "keyring", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "tauri", "libcosmic", "zann-client", "zann-db", "zann-ffi"]
+      "forbidden_packages": ["clap", "dirs", "keyring", "keyring-core", "reqwest", "sqlx", "sqlx-core", "sqlx-sqlite", "tokio", "tauri", "libcosmic", "zann-client", "zann-db", "zann-ffi"]
     }
   ],
   "source_rules": [
@@ -241,7 +241,7 @@
     {
       "name": "cli-low-level-capabilities",
       "exception_ids": [],
-      "pattern": "(zann_db|zann_crypto|reqwest|keyring|argon2)::|[.]bearer_auth[(]",
+      "pattern": "(zann_db|zann_crypto|reqwest|keyring|keyring_core|apple_native_keyring_store|windows_native_keyring_store|zbus_secret_service_keyring_store|argon2)::|[.]bearer_auth[(]",
       "roots": ["crates/zann-cli/src"],
       "max_matches": 0,
       "allowed_files": []
@@ -249,7 +249,7 @@
     {
       "name": "cosmic-low-level-capabilities",
       "exception_ids": [],
-      "pattern": "(zann_db|zann_crypto|reqwest|keyring|argon2)::|[.]bearer_auth[(]",
+      "pattern": "(zann_db|zann_crypto|reqwest|keyring|keyring_core|apple_native_keyring_store|windows_native_keyring_store|zbus_secret_service_keyring_store|argon2)::|[.]bearer_auth[(]",
       "roots": ["apps/cosmic/src"],
       "max_matches": 0,
       "allowed_files": []
@@ -257,7 +257,7 @@
     {
       "name": "ffi-low-level-capabilities",
       "exception_ids": [],
-      "pattern": "(zann_db|zann_crypto|reqwest|keyring|argon2)::|[.]bearer_auth[(]",
+      "pattern": "(zann_db|zann_crypto|reqwest|keyring|keyring_core|apple_native_keyring_store|windows_native_keyring_store|zbus_secret_service_keyring_store|argon2)::|[.]bearer_auth[(]",
       "roots": ["crates/zann-ffi/src"],
       "max_matches": 0,
       "allowed_files": []
