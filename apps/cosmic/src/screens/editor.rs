@@ -22,7 +22,7 @@ use crate::i18n::{has, t};
 mod autofill;
 mod fields;
 use fields::field_row;
-use zann_ui_core::item_editor::MatchMode;
+use zann_ui_core::item_editor::MatchRules;
 
 const FIELD_KINDS: &[FieldKind] = &[
     FieldKind::Text,
@@ -54,8 +54,9 @@ pub struct State {
 
 #[derive(Clone)]
 pub enum Message {
-    MatchMode(MatchMode),
-    MatchPattern(String),
+    SetRules(usize, MatchRules),
+    AddWebsite,
+    RemoveWebsite(usize),
     Path(String),
     Type(String),
     FieldKey(usize, String),
@@ -77,8 +78,9 @@ pub enum Message {
 impl fmt::Debug for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MatchMode(mode) => formatter.debug_tuple("MatchMode").field(mode).finish(),
-            Self::MatchPattern(_) => formatter.write_str("MatchPattern(<redacted>)"),
+            Self::SetRules(_, rules) => formatter.debug_tuple("SetRules").field(rules).finish(),
+            Self::AddWebsite => formatter.write_str("AddWebsite"),
+            Self::RemoveWebsite(_) => formatter.write_str("RemoveWebsite"),
             Self::Path(_) => formatter.write_str("Path(<redacted>)"),
             Self::Type(value) => formatter.debug_tuple("Type").field(value).finish(),
             Self::FieldKey(index, _) => formatter
@@ -203,8 +205,9 @@ impl State {
         }
         self.dirty |= match &message {
             Message::Path(value) => value != &self.draft.path,
-            Message::MatchMode(_)
-            | Message::MatchPattern(_)
+            Message::SetRules(..)
+            | Message::AddWebsite
+            | Message::RemoveWebsite(_)
             | Message::FieldKey(..)
             | Message::FieldValue(..)
             | Message::Multiline(..)
@@ -214,8 +217,18 @@ impl State {
             _ => false,
         };
         match message {
-            Message::MatchMode(mode) => self.update_match_rules(Some(mode), None),
-            Message::MatchPattern(pattern) => self.update_match_rules(None, Some(pattern)),
+            Message::SetRules(slot, rules) => {
+                let result = self.draft.set_login_match_rules(slot, rules);
+                self.website_edit(result);
+            }
+            Message::AddWebsite => {
+                let result = self.draft.add_website();
+                self.website_edit(result);
+            }
+            Message::RemoveWebsite(slot) => {
+                let result = self.draft.remove_website(slot);
+                self.website_edit(result);
+            }
             Message::Path(value) => self.draft.path = value,
             Message::Type(value) => match self.draft.set_type(value) {
                 Ok(true) => {
@@ -411,8 +424,10 @@ impl State {
             .width(Length::Fill)
             .max_width(super::DETAIL_CONTENT_MAX);
 
+        let websites = (self.draft.type_id == "login").then(|| self.draft.login_websites());
         for (index, field) in self.draft.fields.iter().enumerate() {
-            if self.is_match_rules_field(&field.key) {
+            if matches!(&websites, Some(Ok(sites)) if sites.iter().any(|site| site.url_index == index || site.rules_index == Some(index)))
+            {
                 continue;
             }
             form = form.push(field_row(
@@ -426,12 +441,14 @@ impl State {
             }
         }
 
-        if let Some(controls) = self.match_rules_view() {
-            form = form.push(controls);
-        }
-
         form =
             form.push(widget::button::standard(t("create.addField")).on_press(Message::AddField));
+        if let Some(result) = websites {
+            match result {
+                Ok(sites) => form = form.push(self.websites_view(sites)),
+                Err(error) => form = form.push(widget::text::caption(t(error.translation_key()))),
+            }
+        }
 
         let mut layout = widget::column::with_capacity(4)
             .push(

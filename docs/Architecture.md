@@ -213,7 +213,7 @@ response from an older operation cannot mutate current state.
 ### Domain, protocol and presentation
 
 `zann-autofill` owns canonical website origins, PSL registrable domains,
-per-login match rules and fill admission (#198). It is headless and depends
+per-website login rules, match precedence and fill admission (#198). It is headless and depends
 only on `zann-core` internally. `zann-ui-core` consumes its typed editor policy;
 future browser/native adapters must use the same matching owner. Its vendored
 ICANN + PRIVATE PSL and equivalent-domain data are build-time digest-pinned,

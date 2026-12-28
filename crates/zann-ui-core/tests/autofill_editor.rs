@@ -4,7 +4,7 @@ use zann_ui_core::item_editor::{DraftError, ItemDraft, MatchRules, MATCH_RULES_K
 fn login_editor_preserves_rules_and_other_payload_data_across_reopen() {
     let json = r#"{"v":1,"typeId":"login","fields":{"url":{"kind":"url","value":"https://example.com"},"password":{"kind":"password","value":"private-sentinel"},"match_rules":{"kind":"text","value":"{\"mode\":\"host\"}","meta":{"readonly":false}}},"extra":{"issuer":"import"}}"#;
     let mut draft = ItemDraft::edit("work/site".into(), json).unwrap();
-    assert_eq!(draft.login_match_rules().unwrap(), Some(MatchRules::Host));
+    assert_eq!(draft.login_websites().unwrap()[0].rules, MatchRules::Host);
     draft
         .fields
         .iter_mut()
@@ -18,10 +18,12 @@ fn login_editor_preserves_rules_and_other_payload_data_across_reopen() {
     assert_eq!(value["fields"][MATCH_RULES_KEY]["meta"]["readonly"], false);
     let mut reopened = ItemDraft::edit(saved.path, &saved.payload_json).unwrap();
     assert_eq!(
-        reopened.login_match_rules().unwrap(),
-        Some(MatchRules::Host)
+        reopened.login_websites().unwrap()[0].rules,
+        MatchRules::Host
     );
-    reopened.set_login_match_rules(MatchRules::Never).unwrap();
+    reopened
+        .set_login_match_rules(0, MatchRules::Never)
+        .unwrap();
     let saved = reopened.save().unwrap();
     let value: serde_json::Value = serde_json::from_str(&saved.payload_json).unwrap();
     assert_eq!(value["fields"]["password"]["value"], "new-private-sentinel");
@@ -40,36 +42,121 @@ fn login_editor_preserves_rules_and_other_payload_data_across_reopen() {
 fn absent_rules_are_not_written_until_edited_and_invalid_rules_cannot_save() {
     let mut draft = ItemDraft::create("login").unwrap();
     draft.path = "site".into();
-    assert_eq!(draft.login_match_rules().unwrap(), Some(MatchRules::Host));
+    assert_eq!(draft.login_websites().unwrap()[0].rules, MatchRules::Host);
     let saved: serde_json::Value =
         serde_json::from_str(&draft.save().unwrap().payload_json).unwrap();
     assert!(saved["fields"].get(MATCH_RULES_KEY).is_none());
     draft
-        .set_login_match_rules(MatchRules::Regex {
-            pattern: "(private-sentinel".into(),
-        })
+        .set_login_match_rules(
+            0,
+            MatchRules::Regex {
+                pattern: "(private-sentinel".into(),
+            },
+        )
         .unwrap();
     let error = draft.save().unwrap_err();
     assert!(matches!(error, DraftError::Autofill(_)));
     assert_eq!(error.translation_key(), "errors.match_rules_invalid");
     assert!(!format!("{error:?} {error}").contains("private-sentinel"));
     draft
-        .set_login_match_rules(MatchRules::Regex {
-            pattern: r"https://example\.com/.*".into(),
-        })
+        .set_login_match_rules(
+            0,
+            MatchRules::Regex {
+                pattern: r"https://example\.com/.*".into(),
+            },
+        )
         .unwrap();
     let saved = draft.save().unwrap();
     assert_eq!(
         ItemDraft::edit(saved.path, &saved.payload_json)
             .unwrap()
-            .login_match_rules()
-            .unwrap(),
-        draft.login_match_rules().unwrap()
+            .login_websites()
+            .unwrap()[0]
+            .rules,
+        draft.login_websites().unwrap()[0].rules
     );
     let mut note = ItemDraft::create("note").unwrap();
-    assert_eq!(note.login_match_rules().unwrap(), None);
+    assert!(matches!(note.login_websites(), Err(DraftError::Type)));
     assert!(matches!(
-        note.set_login_match_rules(MatchRules::Host),
+        note.set_login_match_rules(0, MatchRules::Host),
         Err(DraftError::Type)
     ));
+}
+
+#[test]
+fn sites_reopen_in_order_and_removing_a_pair_keeps_the_others_intact() {
+    let mut draft = ItemDraft::create("login").unwrap();
+    draft.path = "Work".into();
+    draft.fields[2].value.value = "https://auth.example.org/".into();
+    for (slot, url, rules) in [
+        (1, "https://git.example.org/", MatchRules::Never),
+        (2, "https://lab.example.net/login", MatchRules::Exact),
+    ] {
+        draft.add_website().unwrap();
+        assert!(draft.save().is_err());
+        let index = draft.login_websites().unwrap()[slot].url_index;
+        draft.fields[index].value.value = url.into();
+        draft.set_login_match_rules(slot, rules).unwrap();
+    }
+    let saved = draft.save().unwrap();
+    let fields = zann_ui_core::project_item_fields(&saved.payload_json).unwrap();
+    assert_eq!(fields.len(), 5);
+    assert_eq!(
+        fields
+            .iter()
+            .filter_map(|f| f.website_url.as_deref())
+            .collect::<Vec<_>>(),
+        [
+            "https://auth.example.org/",
+            "https://git.example.org/",
+            "https://lab.example.net/login"
+        ]
+    );
+    let mut edit = ItemDraft::edit(saved.path, &saved.payload_json).unwrap();
+    edit.remove_website(1).unwrap();
+    edit.remove_website(0).unwrap();
+    let saved = edit.save().unwrap();
+    let reopened = ItemDraft::edit(saved.path, &saved.payload_json).unwrap();
+    let sites = reopened.login_websites().unwrap();
+    assert_eq!(sites.len(), 1);
+    assert_eq!(sites[0].url.value, "https://lab.example.net/login");
+    assert_eq!(sites[0].rules, MatchRules::Exact);
+    edit.remove_website(0).unwrap();
+    assert!(edit.login_websites().unwrap().is_empty());
+    assert!(edit.save().is_ok());
+    edit.add_website().unwrap();
+    assert_eq!(edit.login_websites().unwrap()[0].rules, MatchRules::Host);
+}
+
+#[test]
+fn websites_are_bounded_and_keep_numeric_order_through_reopen_and_delete() {
+    use zann_ui_core::item_editor::MAX_WEBSITES;
+    let mut draft = ItemDraft::create("login").unwrap();
+    draft.path = "Work".into();
+    for slot in 0..MAX_WEBSITES {
+        if slot != 0 {
+            draft.add_website().unwrap();
+        }
+        let index = draft.login_websites().unwrap()[slot].url_index;
+        draft.fields[index].value.value = format!("https://site{slot}.example.org/");
+    }
+    draft.set_login_match_rules(9, MatchRules::Never).unwrap();
+    assert!(draft.add_website().is_err());
+    let saved = draft.save().unwrap();
+    let fields = zann_ui_core::project_item_fields(&saved.payload_json).unwrap();
+    for (slot, field) in fields
+        .iter()
+        .filter(|field| field.website_url.is_some())
+        .enumerate()
+    {
+        assert_eq!(field.label_key, "url");
+        assert_eq!(field.value, format!("https://site{slot}.example.org/"));
+    }
+    let mut edit = ItemDraft::edit(saved.path, &saved.payload_json).unwrap();
+    assert_eq!(edit.login_websites().unwrap().len(), MAX_WEBSITES);
+    edit.remove_website(4).unwrap();
+    let sites = edit.login_websites().unwrap();
+    assert_eq!(sites[8].rules, MatchRules::Never);
+    assert_eq!(sites[8].url.value, "https://site9.example.org/");
+    assert!(edit.save().is_ok());
 }

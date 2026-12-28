@@ -55,10 +55,53 @@ pub fn ceremony_field_visible(type_id: &str, key: &str) -> bool {
 }
 
 /// Label used by the native reading view, including its one-time-code projection.
-pub fn field_label_key(kind: FieldKind, key: &str) -> &str {
-    if kind == FieldKind::Otp {
-        "otp"
+pub fn field_label_key<'a>(type_id: &str, kind: FieldKind, key: &'a str) -> Option<&'a str> {
+    match (type_id, website_field(key)) {
+        ("login", Some(WebsiteField::Rules(_) | WebsiteField::Invalid)) => None,
+        ("login", Some(WebsiteField::Url(_))) if kind == FieldKind::Url => Some("url"),
+        _ if kind == FieldKind::Otp => Some("otp"),
+        _ => Some(key),
+    }
+}
+
+/// Reserved fields of the encrypted login payload. Slot zero is the primary
+/// website. Numbered pairs begin at 2 in the stored representation.
+pub const MATCH_RULES_KEY: &str = "match_rules";
+pub const MAX_WEBSITES: usize = 16;
+
+pub fn website_keys(index: usize) -> (String, String) {
+    if index == 0 {
+        ("url".into(), MATCH_RULES_KEY.into())
     } else {
-        key
+        (
+            format!("autofill_url_{}", index + 1),
+            format!("autofill_rules_{}", index + 1),
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WebsiteField {
+    Url(usize),
+    Rules(usize),
+    Invalid,
+}
+
+pub fn website_field(key: &str) -> Option<WebsiteField> {
+    use WebsiteField::*;
+    let numbered = |suffix: &str, kind: fn(usize) -> WebsiteField| match suffix.parse::<usize>() {
+        Ok(n @ 2..=MAX_WEBSITES) if !suffix.starts_with(['0', '+']) => kind(n - 1),
+        _ => Invalid,
+    };
+    match key {
+        "url" => Some(Url(0)),
+        MATCH_RULES_KEY => Some(Rules(0)),
+        _ => key
+            .strip_prefix("autofill_url_")
+            .map(|n| numbered(n, Url))
+            .or_else(|| {
+                key.strip_prefix("autofill_rules_")
+                    .map(|n| numbered(n, Rules))
+            }),
     }
 }

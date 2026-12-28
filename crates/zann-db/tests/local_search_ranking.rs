@@ -543,3 +543,56 @@ async fn cyrillic_case_insensitive_ranking() {
         ]
     );
 }
+
+#[tokio::test]
+async fn login_search_matches_only_unmasked_website_hosts_including_never_fill_links() {
+    use zann_core::vault_search::SearchMatch;
+    let fx = Fixture::new().await;
+    let payload = EncryptedPayload::from_bytes(br#"{"v":1,"typeId":"login","fields":{
+        "url":{"kind":"url","value":"https://auth.example.org/"},
+        "autofill_url_2":{"kind":"url","value":"https://gitlab.example.net/privatepath?token=privatequery"},
+        "autofill_rules_2":{"kind":"text","value":"{\"mode\":\"never\"}"},
+        "autofill_url_3":{"kind":"url","value":"https://maskedhost.example.net","meta":{"masked":true}},
+        "autofill_rules_3":{"kind":"text","value":"{\"mode\":\"regex\",\"pattern\":\"privatepattern\"}"},
+        "custom":{"kind":"url","value":"https://arbitrary.example.org"}
+    }}"#).unwrap();
+    fx.insert_item_with_payload(
+        Uuid::from_u128(1),
+        "Work",
+        "Accounts/Work",
+        "login",
+        payload,
+        ts(10),
+        None,
+    )
+    .await;
+    for (text, count) in [
+        ("gitlab", 1),
+        ("work auth", 1),
+        ("privatepath", 0),
+        ("privatequery", 0),
+        ("privatepattern", 0),
+        ("maskedhost", 0),
+        ("arbitrary", 0),
+    ] {
+        let page = fx
+            .services()
+            .list_items(
+                fx.storage,
+                fx.vault,
+                ItemListParams {
+                    query: query(text),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), count, "{text}");
+        if let Some(found) = page.items.first() {
+            assert_eq!(
+                found.search_match,
+                Some(SearchMatch::Fields(vec!["url".into()]))
+            );
+        }
+    }
+}

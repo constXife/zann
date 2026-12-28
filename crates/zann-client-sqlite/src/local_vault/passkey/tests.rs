@@ -183,8 +183,12 @@ fn external_import_step_up_cxf_plain_encrypted_verify_and_snapshot_preserve_pass
         },
     )
     .expect("passkey fixture operation");
-    core.snapshot_restore(snapshot.path)
-        .expect("passkey fixture operation");
+    {
+        // Restoration takes a process-wide lease even for independent test vaults.
+        let _serial = super::super::MAINTENANCE_TEST_LOCK.lock().expect("serial");
+        core.snapshot_restore(snapshot.path)
+            .expect("passkey fixture operation");
+    }
     assert!(
         !core
             .vault_status()

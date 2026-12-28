@@ -4,7 +4,6 @@ use zann_core::secrets::{FieldKind, FieldValue};
 
 use crate::AutofillError;
 
-pub const MATCH_RULES_KEY: &str = "match_rules";
 const MAX_RULE_BYTES: usize = 4096;
 
 /// These five modes are the sole catalogue used by presentation adapters.

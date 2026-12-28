@@ -78,9 +78,11 @@ to a single HTTPS hostname, use **This site → Enable on this site** instead.
 Exact-host grants cover all ports on that hostname. Passkey handling requires
 an exact-host grant even when field suggestions are enabled globally.
 
-By default a login appears only on the host, scheme and port of its saved URL.
-For a login shared across sibling subdomains, edit the login in Zann, choose
-**Autofill matching → Domain including subdomains**, and save it.
+Use **Add website** in Zann to associate more sites with the same login.
+Each URL matches its own host, scheme and port by default. To include sibling
+subdomains, choose **Autofill matching → Domain including subdomains** on that
+row. Choose **Never fill** for a portal that redirects to your identity provider.
+[Website rules](autofill.md) apply to both suggestions and fill.
 
 Focus a visible username/password field: Zann places its
 key button at the field and opens matching accounts above/below it. Click a

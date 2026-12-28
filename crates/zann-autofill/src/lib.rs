@@ -7,6 +7,7 @@ mod origin;
 mod policy;
 mod rp_id;
 mod rules;
+mod websites;
 
 pub use error::AutofillError;
 pub use matcher::{LoginMatcher, MatchQuality};
@@ -16,4 +17,8 @@ pub use policy::{
     UserGesture,
 };
 pub use rp_id::{CrossOriginPermission, RpId};
-pub use rules::{MatchMode, MatchRules, MATCH_RULES_KEY};
+pub use rules::{MatchMode, MatchRules};
+pub use websites::{login_websites, Website};
+pub use zann_core::item_policy::{
+    website_field, website_keys, WebsiteField, MATCH_RULES_KEY, MAX_WEBSITES,
+};
