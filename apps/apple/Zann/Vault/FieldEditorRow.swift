@@ -199,6 +199,7 @@ struct FieldEditorRow: View {
     }
 }
 
+#if os(macOS)
 /// Shows a card number in groups while it is typed, scanned or edited. A
 /// focused text field ignores outside rewrites of its binding, so the grouped
 /// text lives in local state; the draft strips the separators on save.
@@ -226,3 +227,4 @@ private struct GroupedCardNumberField: View {
         formatFieldDisplay(format: .cardNumber, value: value)
     }
 }
+#endif
