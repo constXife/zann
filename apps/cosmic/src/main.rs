@@ -29,7 +29,7 @@ use zann_cosmic::i18n::t;
 use zann_cosmic::preferences::{self, Store};
 use zann_cosmic::screens::{self, accounts, connect, master, settings, vault, welcome, Screen};
 use zann_cosmic::session::Session;
-use zann_cosmic::{keyboard_status, tray};
+use zann_cosmic::{brand, keyboard_status, tray};
 use zann_ui_core::{DevicePreferences, SettingsSection};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -111,7 +111,6 @@ enum Message {
     Tray(tray::Event),
     ShowWindow(Option<String>),
     Unfocused,
-    TemporaryReveal(bool),
     Activity,
     KeyboardLayout(Result<String, String>),
     KeyboardModifiers(keyboard::Modifiers),
@@ -126,17 +125,6 @@ impl std::fmt::Debug for Message {
         // Nested input and clipboard messages can carry decrypted values.
         f.write_str("Message(<redacted>)")
     }
-}
-
-/// Option is conventional on macOS and does not participate in application
-/// switching there. Alt does participate in switching on Linux and Windows,
-/// so those platforms use Shift for hold-to-reveal instead.
-fn temporary_reveal_key() -> keyboard::Key {
-    #[cfg(target_os = "macos")]
-    let named = keyboard::key::Named::Alt;
-    #[cfg(not(target_os = "macos"))]
-    let named = keyboard::key::Named::Shift;
-    keyboard::Key::Named(named)
 }
 
 /// Lifts a screen's task into the shell's message type.
@@ -186,8 +174,20 @@ impl cosmic::Application for App {
         self.header_menu()
     }
 
+    fn header_center(&self) -> Vec<Element<'_, Self::Message>> {
+        vec![brand::mark(24).into(), widget::text::heading("Zann").into()]
+    }
+
+    fn system_theme_update(
+        &mut self,
+        _: &[&'static str],
+        system: &cosmic::cosmic_theme::Theme,
+    ) -> Task<Self::Message> {
+        cosmic::command::set_theme(brand::emerald(system))
+    }
+
     fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
-        vec![self.keyboard_status.view()]
+        self.header_status()
     }
 
     fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
@@ -240,9 +240,9 @@ impl cosmic::Application for App {
             clipboard: (String::new(), 0),
             keyboard_status: keyboard_status::Status::default(),
         };
-        app.set_header_title("zann".to_string());
+
         let mut task = match app.core.main_window_id() {
-            Some(id) => app.set_window_title("zann".to_string(), id),
+            Some(id) => app.set_window_title("Zann".to_string(), id),
             None => Task::none(),
         };
 
@@ -258,7 +258,14 @@ impl cosmic::Application for App {
             ]);
         }
 
-        (app, task)
+        let system = cosmic::theme::system_preference();
+        (
+            app,
+            Task::batch([
+                task,
+                cosmic::command::set_theme(brand::emerald(system.cosmic())),
+            ]),
+        )
     }
 
     /// The nav bar belongs to the vault screen.
@@ -362,16 +369,6 @@ impl cosmic::Application for App {
             Event::Window(window::Event::Focused) => {
                 Some(Message::Master(master::Message::FocusPassword))
             }
-            Event::Keyboard(keyboard::Event::KeyPressed { ref key, .. })
-                if *key == temporary_reveal_key() =>
-            {
-                Some(Message::TemporaryReveal(true))
-            }
-            Event::Keyboard(keyboard::Event::KeyReleased { ref key, .. })
-                if *key == temporary_reveal_key() =>
-            {
-                Some(Message::TemporaryReveal(false))
-            }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 ref key,
                 ref physical_key,
@@ -430,10 +427,7 @@ impl cosmic::Application for App {
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
         if matches!(
             &message,
-            Message::Copy(_)
-                | Message::OpenUrl(_)
-                | Message::TemporaryReveal(true)
-                | Message::OpenSettings
+            Message::Copy(_) | Message::OpenUrl(_) | Message::OpenSettings
         ) {
             self.last_activity = std::time::Instant::now();
         }
@@ -522,7 +516,6 @@ impl cosmic::Application for App {
                     ..
                 } = &mut self.shell
                 {
-                    vault.set_temporary_reveal(false);
                     vault.hide_editor_revealed();
                 }
                 let (pending, platform_prompt) = match &self.shell {
@@ -545,16 +538,6 @@ impl cosmic::Application for App {
                 } else {
                     Task::none()
                 };
-            }
-            Message::TemporaryReveal(held) => {
-                if let Shell::Ready {
-                    screen: Screen::Vault(vault) | Screen::Settings { vault, .. },
-                    ..
-                } = &mut self.shell
-                {
-                    vault.set_temporary_reveal(held);
-                }
-                return Task::none();
             }
             Message::Activity => {
                 self.last_activity = std::time::Instant::now();
@@ -635,7 +618,6 @@ impl cosmic::Application for App {
             | Message::IdleCheck
             | Message::IdlePresence(_)
             | Message::Unfocused
-            | Message::TemporaryReveal(_)
             | Message::Activity
             | Message::ClipboardExpired(_)
             | Message::KeyboardLayout(_)
@@ -882,7 +864,7 @@ impl App {
                 }
                 _ => return Task::none(),
             };
-            vault.set_reveal_seconds(self.preferences.auto_hide_reveal_seconds);
+            vault.set_timeouts(&self.preferences);
             if language_changed {
                 return lift(vault.refresh_translations(), Message::Vault);
             }

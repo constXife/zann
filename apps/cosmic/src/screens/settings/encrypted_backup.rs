@@ -15,7 +15,6 @@ pub(super) struct State {
     visible: bool,
     restoring: bool,
     busy: bool,
-    exporting: bool,
     capabilities: Option<BackupCapabilities>,
     recipients: Vec<BackupRecipientSummary>,
     kind: usize,
@@ -39,13 +38,14 @@ pub enum Effect {
     Opened(BackupHandle, BackupInspection, Vec<StorageSummary>),
     Saved(BackupExportReport),
     Imported(u64),
-    Cancelled,
+    Cancelled {
+        added: Option<BackupRecipientSummary>,
+    },
 }
 #[derive(Clone)]
 pub enum Message {
     Export,
     Restore,
-    Choose,
     Kind(usize),
     Phrase(String),
     Pin(String),
@@ -58,7 +58,7 @@ pub enum Message {
     Unlock,
     Import,
     Cancel,
-    Finished(u64, Result<Effect, String>),
+    Finished(u64, bool, Result<Effect, String>),
 }
 impl std::fmt::Debug for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -85,7 +85,6 @@ impl State {
         self.pin.zeroize();
         self.visible = false;
         self.busy = false;
-        self.exporting = false;
         self.path = None;
         self.inspection = None;
         self.recipients.clear();
@@ -108,7 +107,35 @@ impl State {
         self.busy = true;
         self.error = None;
         let generation = self.generation;
-        cosmic::task::future(async move { Message::Finished(generation, off_thread(work).await) })
+        cosmic::task::future(
+            async move { Message::Finished(generation, false, off_thread(work).await) },
+        )
+    }
+    pub(super) fn current_kind(&self) -> Option<BackupRecipientKind> {
+        self.capabilities
+            .as_ref()
+            .and_then(|c| c.recipients.get(self.kind))
+            .copied()
+    }
+    pub(super) fn has_ready_unlock_method(&self) -> bool {
+        !self.recipients.is_empty()
+            || (self.current_kind() == Some(BackupRecipientKind::Passphrase)
+                && !self.phrase.is_empty())
+    }
+    pub(super) fn can_save(&self) -> bool {
+        !self.busy && self.handle.is_some() && self.has_ready_unlock_method()
+    }
+    pub(super) fn can_add_recipient(&self) -> bool {
+        let Some(caps) = &self.capabilities else {
+            return false;
+        };
+        if self.busy
+            || self.handle.is_none()
+            || self.recipients.len() >= caps.max_recipients as usize
+        {
+            return false;
+        }
+        self.current_kind() != Some(BackupRecipientKind::Passphrase) || !self.phrase.is_empty()
     }
     fn recipient(&mut self, kind: BackupRecipientKind) -> BackupRecipient {
         let mut phrase = zeroize::Zeroizing::new(std::mem::take(&mut self.phrase));
@@ -141,11 +168,8 @@ impl State {
             }
             Message::Restore => {
                 self.cancel();
-                self.visible = true;
                 self.restoring = true;
-                self.facade = Some(facade);
-            }
-            Message::Choose if !self.busy => {
+                self.facade = Some(facade.clone());
                 self.busy = true;
                 self.error = None;
                 let generation = self.generation;
@@ -168,10 +192,12 @@ impl State {
                             }
                             Err(()) => Err("The selected file has no native path".into()),
                         },
-                        Err(file_chooser::Error::Cancelled) => Ok(Effect::Cancelled),
+                        Err(file_chooser::Error::Cancelled) => {
+                            Ok(Effect::Cancelled { added: None })
+                        }
                         Err(error) => Err(error.to_string()),
                     };
-                    Message::Finished(generation, result)
+                    Message::Finished(generation, false, result)
                 });
             }
             Message::Kind(index) => self.kind = index,
@@ -204,14 +230,35 @@ impl State {
                     });
                 }
             }
-            Message::Save if !self.busy => {
+            Message::Save if self.can_save() => {
                 if let Some(handle) = self.handle.clone() {
+                    let pending_recipient = (self.recipients.is_empty()
+                        && self.current_kind() == Some(BackupRecipientKind::Passphrase)
+                        && !self.phrase.is_empty())
+                    .then(|| self.recipient(BackupRecipientKind::Passphrase));
                     self.busy = true;
-                    self.exporting = true;
                     self.error = None;
                     let generation = self.generation;
                     return cosmic::task::future(async move {
-                        let result = match file_chooser::save::Dialog::new()
+                        let added = if let Some(recipient) = pending_recipient {
+                            let add_facade = facade.clone();
+                            let add_handle = handle.clone();
+                            match off_thread(move || {
+                                add_facade
+                                    .backup_add_recipient(add_handle, recipient)
+                                    .map_err(|e| e.to_string())
+                            })
+                            .await
+                            {
+                                Ok(summary) => Some(summary),
+                                Err(error) => {
+                                    return Message::Finished(generation, false, Err(error));
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        match file_chooser::save::Dialog::new()
                             .title(t("backup.save"))
                             .file_name("zann-backup.zann".into())
                             .save_file()
@@ -220,7 +267,7 @@ impl State {
                             Ok(response) => {
                                 match response.url().ok_or(()).and_then(|url| url.to_file_path()) {
                                     Ok(path) => {
-                                        off_thread(move || {
+                                        let result = off_thread(move || {
                                             facade
                                                 .backup_export_encrypted(
                                                     path.display().to_string(),
@@ -229,17 +276,25 @@ impl State {
                                                 .map(Effect::Saved)
                                                 .map_err(|e| e.to_string())
                                         })
-                                        .await
+                                        .await;
+                                        Message::Finished(generation, true, result)
                                     }
-                                    Err(()) => {
-                                        Err("The selected destination has no native path".into())
-                                    }
+                                    Err(()) => Message::Finished(
+                                        generation,
+                                        false,
+                                        Err("The selected destination has no native path".into()),
+                                    ),
                                 }
                             }
-                            Err(file_chooser::Error::Cancelled) => Ok(Effect::Cancelled),
-                            Err(error) => Err(error.to_string()),
-                        };
-                        Message::Finished(generation, result)
+                            Err(file_chooser::Error::Cancelled) => Message::Finished(
+                                generation,
+                                false,
+                                Ok(Effect::Cancelled { added }),
+                            ),
+                            Err(error) => {
+                                Message::Finished(generation, false, Err(error.to_string()))
+                            }
+                        }
                     });
                 }
             }
@@ -296,7 +351,7 @@ impl State {
                 }
             }
             Message::Cancel => self.cancel(),
-            Message::Finished(generation, result) => {
+            Message::Finished(generation, handle_consumed, result) => {
                 if generation != self.generation {
                     if let Ok(Effect::Prepared(handle, _) | Effect::Opened(handle, _, _)) = result {
                         if let Err(error) = facade.backup_cancel(handle) {
@@ -306,10 +361,9 @@ impl State {
                     return Task::none();
                 }
                 self.busy = false;
-                if self.exporting && !matches!(&result, Ok(Effect::Cancelled)) {
+                if handle_consumed {
                     self.handle = None;
                 }
-                self.exporting = false;
                 match result {
                     Ok(Effect::Prepared(handle, caps)) => {
                         self.handle = Some(handle);
@@ -318,30 +372,66 @@ impl State {
                     }
                     Ok(Effect::Added(summary)) => self.recipients.push(summary),
                     Ok(Effect::Source(path, rows)) => {
+                        self.visible = true;
                         self.path = Some(path);
+                        self.slot = (rows.len() == 1).then_some(0);
                         self.recipients = rows;
-                        self.slot = None;
                     }
                     Ok(Effect::Opened(handle, inspection, targets)) => {
                         self.handle = Some(handle);
+                        self.source = (inspection.storages.len() == 1).then_some(0);
+                        self.target = (targets.len() == 1).then_some(0);
                         self.inspection = Some(inspection);
                         self.targets = targets;
                     }
                     Ok(Effect::Saved(report)) => {
                         self.handle = None;
-                        self.report = Some(report.path);
+                        self.report = Some(t_args(
+                            "settings.backups.exportedPath",
+                            &[("path", &report.path)],
+                        ));
                     }
                     Ok(Effect::Imported(count)) => {
                         self.handle = None;
                         self.report =
                             Some(t_args("backup.imported", &[("count", &count.to_string())]));
                     }
-                    Ok(Effect::Cancelled) => {}
-                    Err(error) => self.error = Some(error),
+                    Ok(Effect::Cancelled { added }) => {
+                        if let Some(summary) = added {
+                            self.recipients.push(summary);
+                        }
+                    }
+                    Err(error) => {
+                        if self.restoring && self.path.is_none() {
+                            self.visible = true;
+                        }
+                        self.error = Some(error);
+                    }
                 }
             }
             _ => {}
         }
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_passphrase_fast_path_gates_save_readiness() {
+        let mut state = State::default();
+        state.capabilities = Some(BackupCapabilities {
+            recipients: vec![BackupRecipientKind::Passphrase],
+            max_recipients: 4,
+        });
+        assert!(!state.has_ready_unlock_method());
+        assert!(!state.can_save());
+
+        state.phrase = "correct horse battery staple".to_string();
+        assert!(state.has_ready_unlock_method());
+        // Still requires a live handle to save.
+        assert!(!state.can_save());
     }
 }

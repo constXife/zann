@@ -555,6 +555,27 @@ impl SyncLocalStore for AppOperationStore {
         self.inner.load_checkpoint(scope)
     }
 
+    fn prepare_site_icons<'a>(
+        &'a self,
+        scope: SyncScope,
+        fingerprint: &'a str,
+    ) -> SyncStoreFuture<'a, zann_core::api::site_icons::SiteIconBatch> {
+        self.inner.prepare_site_icons(scope, fingerprint)
+    }
+
+    fn commit_site_icons(
+        self: Arc<Self>,
+        scope: SyncScope,
+        fingerprint: String,
+        commit: zann_core::api::site_icons::SiteIconCommit,
+    ) -> SyncStoreFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let _operation_guard = self;
+            inner.commit_site_icons(scope, fingerprint, commit).await
+        })
+    }
+
     fn load_item_states<'a>(
         &'a self,
         scope: SyncScope,

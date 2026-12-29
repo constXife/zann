@@ -69,35 +69,25 @@ pub fn project_history_payload(
 /// No serialization or duplicate full payload is needed by native clients.
 pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailField> {
     let registry = zann_core::item_types();
-    let type_id = payload.type_id.clone();
+    let type_id = payload.type_id.as_str();
     let mut fields: Vec<_> = std::mem::take(&mut payload.fields)
         .into_iter()
-        .filter(|(key, _)| zann_core::item_policy::ceremony_field_visible(&type_id, key))
-        .map(|(key, mut field)| {
+        .filter(|(key, _)| zann_core::item_policy::ceremony_field_visible(&payload.type_id, key))
+        .filter_map(|(key, mut field)| {
+            let label =
+                zann_core::item_policy::field_label_key(&payload.type_id, field.kind, &key)?;
             let meta = field.meta.as_ref();
-            let schema_field = registry.field(&type_id, &key);
             let is_otp = matches!(field.kind, FieldKind::Otp);
-            let schema_masked =
-                schema_field.is_some_and(zann_core::ItemFieldDefinition::effective_masked);
-            let masked = meta
-                .and_then(|meta| meta.masked)
-                .unwrap_or(schema_masked || matches!(field.kind, FieldKind::Password) || is_otp);
+            let masked = zann_core::item_policy::field_masked(type_id, &key, &field);
             let totp = is_otp.then(|| totp_params(&field.value, &payload));
             let website_url = if field.kind == FieldKind::Url && !masked {
                 website_url(&field.value)
             } else {
                 None
             };
-            let label_key = if is_otp {
-                "otp".to_string()
-            } else if let Some(schema_field) = schema_field {
-                schema_field.detail_label_key().to_string()
-            } else {
-                key.clone()
-            };
-            let format = crate::field_format::format_for(&type_id, &key, field.kind);
-            ItemDetailField {
-                label_key,
+            let format = crate::field_format::format_for(type_id, &key, field.kind);
+            Some(ItemDetailField {
+                label_key: label.to_owned(),
                 key,
                 value: std::mem::take(&mut field.value),
                 masked,
@@ -107,11 +97,11 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
                 format,
                 totp,
                 website_url,
-            }
+            })
         })
         .collect();
 
-    fields.sort_by(|left, right| registry.compare_field_keys(&type_id, &left.key, &right.key));
+    fields.sort_by(|left, right| registry.compare_field_keys(type_id, &left.key, &right.key));
     fields
 }
 

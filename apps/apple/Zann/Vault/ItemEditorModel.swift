@@ -25,7 +25,7 @@ final class ItemEditorModel: ObservableObject, Identifiable {
     @Published var folder: String
     @Published private(set) var typeID: String
     @Published private(set) var fields: [DraftFieldFfi]
-    @Published private(set) var matchRules: LoginMatchRulesFfi?
+    @Published private(set) var websites: LoginWebsitesFfi?
     @Published private(set) var busy = false
     /// The draft error's translation key, or a core error's own message.
     @Published private(set) var error: EditorError?
@@ -38,7 +38,8 @@ final class ItemEditorModel: ObservableObject, Identifiable {
     private let draft: ItemDraftFfi
 
     private var mainDefinitions: [FieldDefinitionFfi] {
-        Self.schemas.first { $0.typeId == typeID }?.main ?? []
+        let definitions = Self.schemas.first { $0.typeId == typeID }?.main ?? []
+        return definitions.filter { websites == nil || $0.key != "url" }
     }
 
     private var advancedDefinitions: [FieldDefinitionFfi] {
@@ -54,15 +55,17 @@ final class ItemEditorModel: ObservableObject, Identifiable {
     }
 
     var additionalFieldIndices: [Int] {
-        let main = Set(mainFieldIndices)
-        return fields.indices.filter {
-            !main.contains($0) && (matchRules == nil || fields[$0].key != "match_rules")
+        var managed = Set(mainFieldIndices)
+        for site in websites?.sites ?? [] {
+            managed.insert(Int(site.urlIndex))
+            if let index = site.rulesIndex { managed.insert(Int(index)) }
         }
+        return fields.indices.filter { !managed.contains($0) }
     }
 
     var missingSchemaFields: [FieldDefinitionFfi] {
         allSchemaDefinitions.filter { definition in
-            (matchRules == nil || definition.key != "match_rules")
+            (websites == nil || definition.key != "match_rules")
                 && !fields.contains { $0.key == definition.key }
         }
     }
@@ -78,7 +81,7 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         folder = draft.folder() ?? ""
         typeID = draft.typeId()
         fields = draft.fields()
-        refreshMatchRules()
+        refreshWebsites()
     }
 
     static func create(typeID: String) throws -> ItemEditorModel {
@@ -89,8 +92,16 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         ItemEditorModel(mode: .edit(id: item.id), draft: try ItemDraftFfi.edit(detail: item))
     }
 
-    func setMatchRules(mode: MatchModeFfi, pattern: String) {
-        apply { try draft.setLoginMatchRules(rules: LoginMatchRulesFfi(mode: mode, pattern: pattern)) }
+    func setMatchRules(_ slot: Int, mode: MatchModeFfi, pattern: String) {
+        apply { try draft.setLoginMatchRules(slot: UInt32(slot), mode: mode, pattern: pattern) }
+    }
+
+    func addWebsite() {
+        apply { try draft.addWebsite() }
+    }
+
+    func removeWebsite(_ slot: Int) {
+        apply { try draft.removeWebsite(slot: UInt32(slot)) }
     }
 
     func setType(_ value: String) {
@@ -184,14 +195,14 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         }
         typeID = draft.typeId()
         fields = draft.fields()
-        refreshMatchRules()
+        refreshWebsites()
     }
 
-    private func refreshMatchRules() {
+    private func refreshWebsites() {
         do {
-            matchRules = try draft.loginMatchRules()
+            websites = try draft.loginWebsites()
         } catch {
-            matchRules = nil
+            websites = nil
             self.error = Self.editorError(error)
         }
     }

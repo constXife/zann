@@ -207,14 +207,18 @@ private struct GroupedCardNumberField: View {
     @State private var text = ""
 
     var body: some View {
-        TextField(placeholder, text: $text)
-            .onAppear { text = Self.grouped(value) }
-            .onChange(of: value) { if Self.grouped($0) != text { text = Self.grouped($0) } }
-            .onChange(of: text) { typed in
+        // Publish each edit synchronously. A deferred onChange of the local text
+        // can otherwise overwrite newer keystrokes when the draft refreshes.
+        TextField(placeholder, text: Binding(
+            get: { text },
+            set: { typed in
                 let grouped = Self.grouped(typed)
-                if grouped != typed { text = grouped }
-                if grouped != value { value = grouped }
+                text = grouped
+                value = grouped
             }
+        ))
+        .onAppear { text = Self.grouped(value) }
+        .onChange(of: value) { text = Self.grouped($0) }
     }
 
     private static func grouped(_ value: String) -> String {

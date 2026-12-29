@@ -33,14 +33,29 @@ e2e: e2e-cli
 
 e2e-cli:
     cargo test -p zann-cli --test e2e -- --nocapture
-# COSMIC PoC (apps/cosmic): needs the `cosmic` dev shell, see apps/cosmic/README.md
-cosmic-run +args='':
+# COSMIC client (apps/cosmic): automatically enters `nix develop .#cosmic` on NixOS.
+cosmic-run *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${ZANN_COSMIC_SHELL:-}" != "1" ] && [ -f /etc/NIXOS ] && command -v nix >/dev/null; then
+        exec nix develop .#cosmic -c just cosmic-run {{args}}
+    fi
     cd apps/cosmic && cargo run {{args}}
 
 cosmic-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${ZANN_COSMIC_SHELL:-}" != "1" ] && [ -f /etc/NIXOS ] && command -v nix >/dev/null; then
+        exec nix develop .#cosmic -c just cosmic-build
+    fi
     cd apps/cosmic && cargo build --release
 
 cosmic-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${ZANN_COSMIC_SHELL:-}" != "1" ] && [ -f /etc/NIXOS ] && command -v nix >/dev/null; then
+        exec nix develop .#cosmic -c just cosmic-test
+    fi
     cd apps/cosmic && cargo test
 
 # Build the current checkout and install the Release app for Finder and the Dock.
@@ -55,6 +70,9 @@ macos-install:
 cosmic-install:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [ "${ZANN_COSMIC_SHELL:-}" != "1" ] && [ -f /etc/NIXOS ] && command -v nix >/dev/null; then
+        exec nix develop .#cosmic -c just cosmic-install
+    fi
     cd apps/cosmic && cargo build --release && cd ../..
     install -Dm755 apps/cosmic/target/release/zann-cosmic "$HOME/.local/libexec/zann-cosmic"
     # winit dlopens libwayland at startup, so a bare Exec= from the launcher
@@ -71,9 +89,15 @@ cosmic-install:
     # Shared product icons have one owner outside every client shell.
     for pair in 32:32x32 64:64x64 128:128x128 256:128x128@2x 512:icon; do
       size="${pair%%:*}"; src="${pair##*:}"
-      install -Dm644 "assets/icons/${src}.png" \
+      install -Dm644 "assets/icons/keyhole/${src}.png" \
         "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/com.rlyeh.zann.Cosmic.png"
     done
+    install -Dm644 "assets/icons/keyhole/app-icon.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic.svg"
+    install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic-symbolic.svg"
+    install -Dm644 "assets/icons/keyhole/zann-symbolic.svg" \
+      "$HOME/.local/share/icons/hicolor/scalable/status/com.rlyeh.zann.Cosmic-symbolic.svg"
     install -d "$HOME/.local/share/applications"
     sed "s|^Exec=zann-cosmic$|Exec=$HOME/.local/bin/zann-cosmic|" \
       apps/cosmic/data/com.rlyeh.zann.Cosmic.desktop \
@@ -92,8 +116,13 @@ cosmic-uninstall:
     for size in 32 64 128 256 512; do
       rm -f "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/com.rlyeh.zann.Cosmic.png"
     done
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic.svg"
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/com.rlyeh.zann.Cosmic-symbolic.svg"
+    rm -f "$HOME/.local/share/icons/hicolor/scalable/status/com.rlyeh.zann.Cosmic-symbolic.svg"
     command -v update-desktop-database >/dev/null && \
       update-desktop-database "$HOME/.local/share/applications" || true
+    command -v gtk-update-icon-cache >/dev/null && \
+      gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" || true
     echo "removed"
 
 # Generate a private .env once, build the image, migrate Postgres and start the server.

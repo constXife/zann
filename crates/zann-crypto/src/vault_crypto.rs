@@ -277,9 +277,18 @@ pub fn cache_key_fingerprint(key: &SecretKey) -> String {
 
 /// Private index key and AEAD binding for one local, vault-scoped site icon.
 pub fn site_icon_tag(key: &SecretKey, storage: Uuid, vault: Uuid, host: &str) -> String {
+    icon_tag(key, b"zann.site-icon.v1\0", storage, vault, host)
+}
+
+/// Portable index and AEAD binding for a site icon private to a server account.
+pub fn synced_site_icon_tag(key: &SecretKey, account: Uuid, vault: Uuid, host: &str) -> String {
+    icon_tag(key, b"zann.site-icon-sync.v1\0", account, vault, host)
+}
+
+fn icon_tag(key: &SecretKey, domain: &[u8], scope: Uuid, vault: Uuid, host: &str) -> String {
     let mut mac = blake3::Hasher::new_keyed(key.as_bytes());
-    mac.update(b"zann.site-icon.v1\0");
-    mac.update(storage.as_bytes());
+    mac.update(domain);
+    mac.update(scope.as_bytes());
     mac.update(vault.as_bytes());
     mac.update(host.as_bytes());
     mac.finalize().to_hex().to_string()

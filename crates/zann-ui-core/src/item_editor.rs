@@ -6,7 +6,7 @@ pub use zann_core::secrets::FieldKind;
 use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
 
 mod autofill;
-pub use autofill::{MatchMode, MatchRules, MATCH_RULES_KEY};
+pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY, MAX_WEBSITES};
 
 pub struct FieldDefinition {
     pub key: String,
@@ -74,28 +74,8 @@ impl DraftField {
             .and_then(|meta| meta.multiline)
             .unwrap_or(self.value.kind == FieldKind::Note)
     }
-    pub fn masked(&self) -> bool {
-        self.value
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.masked)
-            .unwrap_or(matches!(
-                self.value.kind,
-                FieldKind::Password | FieldKind::Otp
-            ))
-    }
-
     pub fn masked_for(&self, type_id: &str) -> bool {
-        let schema_masked = zann_core::item_types()
-            .field(type_id, &self.key)
-            .is_some_and(zann_core::ItemFieldDefinition::effective_masked);
-        self.value
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.masked)
-            .unwrap_or(
-                schema_masked || matches!(self.value.kind, FieldKind::Password | FieldKind::Otp),
-            )
+        zann_core::item_policy::field_masked(type_id, &self.key, &self.value)
     }
 
     pub fn format_for(&self, type_id: &str) -> crate::FieldFormat {
@@ -269,7 +249,7 @@ impl ItemDraft {
             fields,
             payload,
         };
-        draft.validate_match_rules()?;
+        draft.validate_websites(false)?;
         Ok(draft)
     }
     /// Changing an untouched template may replace its empty fields. Populated
@@ -308,7 +288,6 @@ impl ItemDraft {
     pub fn payload_json(&self) -> Result<String, DraftError> {
         crate::item_policy::ensure_editable(&self.type_id)?;
         crate::item_policy::ensure_editable(&self.payload.type_id)?;
-        self.validate_match_rules()?;
         if self.path.trim().is_empty() {
             return Err(DraftError::Path);
         }
@@ -337,6 +316,7 @@ impl ItemDraft {
             value.value = crate::field_format::normalize_for_storage(format, &value.value);
             fields.insert(key.into(), value);
         }
+        self.validate_websites(true)?;
         let mut payload = self.payload.clone();
         payload.type_id = self.type_id.clone();
         payload.fields = fields;

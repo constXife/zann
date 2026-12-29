@@ -283,10 +283,13 @@ impl ItemTypeRegistry {
     #[must_use]
     pub fn compare_field_keys(&self, type_id: &str, left: &str, right: &str) -> Ordering {
         if let Some(definition) = self.types.get(type_id) {
-            definition
-                .field_rank(left)
-                .cmp(&definition.field_rank(right))
-                .then_with(|| left.cmp(right))
+            let rank = |key: &str| match (type_id, crate::item_policy::website_field(key)) {
+                ("login", Some(crate::item_policy::WebsiteField::Url(index))) => {
+                    (definition.field_rank("url"), index)
+                }
+                _ => (definition.field_rank(key), 0),
+            };
+            rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
         } else {
             left.cmp(right)
         }

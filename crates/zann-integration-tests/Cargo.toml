@@ -22,7 +22,6 @@ chrono = "0.4"
 ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 rand = "0.8"
 serde_json = "1"
-serde_yaml = "0.9"
 sqlx-core = { version = "0.8", default-features = false, features = ["_rt-tokio", "json"] }
 sqlx-postgres = { version = "0.8", default-features = false }
 tempfile = "3"
@@ -37,3 +36,4 @@ zann-crypto = { path = "../zann-crypto" }
 zann-db = { path = "../zann-db", default-features = false, features = ["postgres", "sqlite"] }
 zann-keystore = { path = "../zann-keystore", default-features = false }
 zann-server = { path = "../zann-server" }
+zann-yaml = { path = "../zann-yaml" }

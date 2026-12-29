@@ -142,6 +142,12 @@ Start from `config/config.example.yaml` and supply required secrets via env:
 
 The config file controls auth mode, OIDC settings, policies, and metrics.
 
+Use one YAML document per configuration or policy file. Before upgrading,
+remove duplicate keys and expand any `<<` merges into explicit fields. Omit
+empty sections or use an explicit mapping such as `secrets: {}`. Quote
+`"null"` when a string field should contain that literal text. Parse errors
+report the file and available line and column numbers without printing YAML values.
+
 ## First user access
 
 For local dev, `config/dev.yaml` sets `auth.internal.registration: open`.

@@ -35,10 +35,11 @@ does not authorize another temporary implementation.
 | Capability | Canonical owner | Consumers | Allowed extension points | Forbidden locations |
 |---|---|---|---|---|
 | Domain models and policy | `zann-core` | server, `zann-client`, presentation | domain ports, newtypes, pure policies | UI frameworks, HTTP clients, database rows and OS paths in `zann-core` |
-| Website origins, login matching and fill admission (#198) | `zann-autofill` | `zann-ui-core` editor; daemon, Chromium WASM adapter and future passkey/native autofill adapters | browser/OS-observed URLs, typed match modes and admitted-match quality, digest-pinned PSL/equivalences | hostname/PSL/regex matching in shells; network fetching; treating page-supplied origins or gesture booleans as authenticated authority |
+| Website origins, login matching and fill admission (#198) | `zann-autofill` | `zann-ui-core` editor; daemon, Chromium WASM adapter and future passkey/native autofill adapters | browser/OS-observed URLs, per-website match modes, origin precedence and best admitted match quality, digest-pinned PSL/equivalences | hostname/PSL/regex matching in shells; network fetching; treating page-supplied origins or gesture booleans as authenticated authority |
 | Passkey eligibility | `zann-core::item_policy` | local persistence, server-readable payload admission, headless registration and presentation | personal scope + client encryption, ceremony-managed item type | shared passkey writes or shell-local eligibility rules |
 | Syncable passkey ceremonies (#200, ADR 0006) | `zann-passkey` | future browser/OS provider adapters (#293/#294), backup exchange (#292) | bounded typed requests, `none` attestation, COSE EC2, immutable assertions, zero counter and BE/BS; RP admission via `zann-autofill::RpId` | storage/runtime/UI IO, mutable assertion payloads, page-supplied origin/presence authority |
 | Passkey portability (#292) | `zann-passkey::exchange` (CXF/Bitwarden/KeePassXC codecs); `zann-client::passkey_exchange` (regular-file admission/conversion); `zann-client-sqlite::local_vault::passkey` (explicit local targets) | COSMIC, Apple via FFI, offline CLI | bounded duplicate-free JSON/XML, zeroizing protected metadata, PKCS#8/explicit COSE, fresh step-up for native plaintext export, one SQLite creation transaction | shell parsers, shared-vault passkeys, secret-bearing DTOs, signature counters, historical/revoked XML credentials |
+| YAML decoding and redacted diagnostics | `zann-yaml` | server settings and policies, `zann-client::delivery` | callers own file access, schema and validation | duplicate or merged keys, multiple documents, raw parser messages in logs |
 | Duplicate-free JSON budgets | `zann-core::bounded_json` | Config v2, passkey exchange | explicit node/member limits; caller owns byte bounds | duplicate config/parser implementations |
 | Private streaming output | `zann-client::private_output` | native authorized backup/CXF, offline file conversion | fresh 0600 sibling, seal/fsync, atomic rename; native caller owns final authorization lease | stdout private keys, shell serializers, plaintext archive staging |
 | Local atomic item batches | `zann-db::services::PreparedItemBatch` | ordinary creation, native external exchange | bounded type-indexed reads, one item/history/pending writer, awaited commit | parallel import CRUD implementation, partial imports |
@@ -50,7 +51,7 @@ does not authorize another temporary implementation.
 | Browser wire model and single-flight authenticated client | `zann-client::browser_ipc` | daemon and `zann-browser` WASM edge | strict shared DTOs, channel-bound code bootstrap and durable server pin, exact sequences, Noise, poisoned invalid states; `LoginSearch` owns bounded complete-search aggregation over opaque cursors | shell copies of transcripts/DTOs/search continuation policy, silent pin replacement, automatic replay after ambiguous dispatch |
 | Chromium page integration (#25) | `apps/extension` (thin MV3 toolbar/inline surfaces), `zann-browser` (WASM projection) | explicit toolbar action; field chooser on individually granted hosts or all HTTPS sites by opt-in | Chrome-owned optional host grants/registrations; browser-observed top/document IDs and iframe ancestor origins; isolated bounded DOM adapter; extension-origin chooser with session-bound runtime ports; native-issued one-time-code pairing; transient toolbar save review | login window/page message bridges, default host grants, wildcard passkey admission, automatic fill/capture/submit, persisted passwords/drafts/results, cloud/vault crypto in JS |
 | Successful browser autofill usage and ranking | `zann-client::browser_ipc::usage` | popup and inline through `zann-browser`; Chrome profile storage adapter | versioned bounded MRU of opaque IDs; exact/origin/domain/equivalent/pattern quality before recency; DOM-success-only updates; identity-serialized local storage | shell ranking copies, URL/title/password histories, `storage.sync`, vault mutations, usage on query/release alone or failed insertion |
-| Local site icon cache | `zann-db::services` | paired browser page and local item-list projection | vault-encrypted 16×16 RGBA8 indexed by vault-keyed saved host, Chrome profile favicon source | fetching site URLs or using icons to authorize login matching |
+| Account-private site icons | `zann-client::sync` for replication, `zann-db::services` for the local projection | authenticated devices of one account, paired browser pages and native item lists | 16×16 RGBA8 from the Chrome profile, account-and-vault-scoped replication, vault-keyed local host index | fetching site URLs, sharing icons with other vault members, modifying login revisions or using icons to authorize a match |
 | Public login list filtering and window projection | `zann-ui-core::{filter::TextQuery,login_list}` | `zann-browser` metadata projection; popup and inline through shared `apps/extension/src/login-list.js` | case-insensitive public title/username substring filter; stable ranked indices; bounded visible row windows; toolkit-owned geometry/keyboard/focus | JS filtering copies, secret-field search, new origin matching or native release authority, persisted queries/results |
 | Desktop browser passkey provider (#293) | `zann-client::browser_ipc::{passkey,passkey_options}` (bounded wire/admission), `zann-daemon::engine::passkey` (single-use tickets), `zann-client::app::local` / `zann-client-sqlite::local_vault::browser_passkey` (ceremony custody), `zann-db::services::passkey` (indexed lookup) over `zann-core::item_policy::passkey_rp_projection` (public RP projection) | opt-in Chromium documents through `zann-browser` | privileged document/ancestor origin, extension-only trusted confirmation, channel/selection-bound tickets, personal-only atomic create, immutable assertions; UP-only verification policy | signing keys or chooser metadata in page messages; silent assertions, inferred UV, cross-origin frames, exclusive global proxy, replay after ambiguous dispatch |
 | Browser login capture | `zann-client::app::local::browser_save` port, `zann-client-sqlite::local_vault::browser_save` adapter, `zann-db::services::create_item` persistence | paired explicit save gesture | current-selection generation, typed bounded login, origin-only website, atomic item/history/pending create through canonical owner | browser target selection, overwriting existing entries, retaining URL queries or arbitrary field writes |
@@ -63,7 +64,7 @@ does not authorize another temporary implementation.
 | Account custody and PRF grants (#30) | `zann-crypto::account_access` and `signatures` | native `zann-client::app::account_access`, server public-proof verification | typed custody proofs and verified XChaCha20 wrapping; separate IPC identity | PRF or account key on server, deriving a key from WebAuthn signature, root-wide unlock |
 | Native passkey account workflow (#30) | `zann-client::app::account_access`, journaled session owner; shared Connect policy in `zann-flows::connect` | COSMIC and SQLite local adapter | injected account-ceremony provider, opaque bootstrap, independent DeviceUnlock, verified account-key publication, closed public request journals | shell HTTP, token/key exports, generic JSON config writers, implicit Auth-only downgrade |
 | Chromium account ceremony bridge (#30) | `zann-daemon::account_access` and `engine::account_access`; `zann-client::account_access` port/wire | private Chromium account page and COSMIC native capability | native-selected pairing, exact Noise channel, private document/window admission, browser UV/PRF adapter | website access, browser-initiated native operations, grant signing or recovery authority in JS |
-| Credential storage implementation | `zann-keystore` | `CredentialStore` adapter | platform keystore backends | direct keyring calls in shells; credentials in config or logs |
+| Credential storage implementation | `zann-keystore` | `CredentialStore` adapter | `keyring-core` with Keychain, Credential Manager and Secret Service stores | direct keyring calls in shells; credentials in config or logs |
 | Device unlock password and account keyring | `zann-client::app::unlock` and `app::account_keys`; persistence adapter in `zann-client-sqlite` | native shells and FFI | independent password KEK, stable device root, origin-bound personal/cache envelopes, authenticated shared-only enrollment, verified CAS, canonical sync proof/lease | password-derived account keys at startup; shell crypto; separate snapshot key files |
 | Device unlock ports and hardware enrollment | `zann-keystore` | `zann-client-sqlite::local_vault` via injected `Keystore` and `HardwareAuthenticator` | platform adapters; opt-in test fake | raw HID calls or unlock policy in shells |
 | Credential lifecycle and port | `zann-client::credentials` | remote auth and application session | injected `CredentialStore`, clock and revocation policy | token refresh/selection/serialization in CLI, COSMIC or FFI |
@@ -86,7 +87,7 @@ does not authorize another temporary implementation.
 | New-password policy and strength feedback | `zann-core::unlock`; `zann-ui-core::password` | native creation/change forms through Rust or FFI | NFC length and edge-whitespace validation; bounded value-free strength keys | trimming existing credentials, shell scoring or validation copies |
 | Scoped local account forget and device reset | `zann-client::app::local`; `zann-client-sqlite::local_vault::recovery`, `zann-db::local::recovery` | native account recovery screens only | exact preview token/source, encrypted snapshot, unsent-data confirmation, reserved SQLite writer, canonical Config connection removal | browser IPC access; shell SQL; deletion before snapshot/source proof; remote encryption recovery promises |
 | Categories, folders, filters, list titles/captions, item-detail projection and editor drafts | `zann-ui-core`; domain-only IDNA display titles use `item::display_item_title`; the list subtitle's payload fields are `zann-core::item_subtitle`, applied where `zann-db` decrypts a list page | COSMIC, Apple/FFI and future clients | canonical schema/catalogue data, translation and abstract-icon resolver; original title retained for identity and matching | category, ordering, masking/copy/reveal, TOTP parsing or list-title/caption policy in components or screens; payload decryption for list rows outside `zann-db` |
-| Unlocked native vault search | `zann-core::vault_search` owns eligible payload sources and match evidence, `zann-db::services` streams the selected replica, `zann-ui-core::Catalogue` resolves field labels and result captions | COSMIC and Apple/FFI | all query terms must match the same item across metadata, visible field labels and unmasked note fields; existing metadata FTS uses prefix matching. The local list applies optional modification-time bounds before payload matching, counts and pagination | searching other field values, persisting note text or field labels in a search index, returning note excerpts |
+| Unlocked native vault search | `zann-core::vault_search` owns eligible payload sources, match evidence and relevance ranking (`SearchRanker`/`ItemSearchSortKey`), `zann-db::services` streams the selected replica with bounded top-K ranked pagination, `zann-ui-core::{Catalogue,filter}` resolves field labels, result captions and aligned client-side narrowing | COSMIC and Apple/FFI | all query terms must match the same item across metadata, visible field labels, unmasked login website hosts from `zann-autofill` and unmasked note fields; existing metadata FTS uses prefix matching. Results rank case-insensitive exact name, name prefix (shorter first), name word-start, secondary matches, then `updated_at`/`id` descending with opaque cursors. The local list applies optional modification-time bounds before payload matching, counts and pagination | searching other field values, persisting hosts, note text or field labels in a search index, returning note excerpts, shell-local search ranking copies |
 | Native password/passphrase generation | `zann-ui-core::generator` | COSMIC directly; Apple and future non-Rust shells through `zann-ffi`; browser through `zann-browser` | explicit bounded options, shared defaults and separator catalogue; fallible OS entropy | alphabets, dictionaries, validation, RNG selection or default copies in shells/FFI; generated secrets in Debug/logs |
 | Plaintext export authorization (#297) | `zann-client::app::local` (contract), `zann-client-sqlite::local_vault::export` (enforcement) | native clients and opaque FFI permits | fresh local factors; single-use 120-second, cancellable generation-bound permits; persisted strict policy and last-factor protection | path-only plaintext export; session unlock or remote login standing in for fresh confirmation; shell policy enforcement |
 | Portable encrypted archives (#298, ADR 0017) | `zann-crypto::backup` (format), `zann-client::app::local` (port), `zann-client-sqlite::local_vault::encrypted_backup` (lifecycle) | native clients and FFI | authenticated bounded frames/header, independently verified recipient wraps; mandatory portable recipient; dedicated `zann-keystore::BiometricKeyStore`; generation/cancellation-bound handles; canonical reopenable import and dry-run | plaintext staging; biometric-only archives; DWK reuse; shell codecs or key derivation |
@@ -158,8 +159,9 @@ typed, unmasked HTTP(S) URLs without embedded credentials. Browser launch is a
 separate user-invoked shell action; it never replaces copying the field value.
 
 `zann-ui-core::item_editor` owns typed draft decoding, validation and payload
-construction. COSMIC and Apple/FFI consume `schemas/item_fields.json` as the one
-field-template catalogue; widget input/reveal state remains shell-owned.
+construction. The `zann-core::ItemTypeRegistry` in `schemas/item_types.json` owns field
+templates, ordering and security profiles. COSMIC and Apple/FFI consume the
+shared projections from `zann-ui-core`. Widget input and reveal state stay in each shell.
 Window/tray execution stays in each shell, with the shared close-to-tray
 default defined by `zann-ui-core::settings`.
 
@@ -188,7 +190,7 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   `remote`, whose dependency graph is free of `zann-db`, SQLite and local-vault
   migrations.
 - Shells MUST NOT depend directly on `zann-db`, `zann-keystore`,
-  `zann-crypto`, `reqwest`, `argon2` or `keyring` after their recorded
+  `zann-crypto`, `reqwest`, `argon2` or `keyring` / `keyring-core` after their recorded
   migration exception is removed.
 - `zann-ffi` MAY depend on the application, presentation and DTO crates needed
   to expose bindings. No shared Rust client MAY depend on `zann-ffi`.
@@ -201,12 +203,12 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   SQLite, local-vault migrations or a UI runtime.
 - The `zann-client` `session` feature MUST compose `remote` and `auth-lock`
   explicitly and MUST compile and test without `zann-db`, SQLite,
-  `zann-keystore` or `keyring`. The plain `config` feature exposes only config
+  `zann-keystore` or `keyring` / `keyring-core`. The plain `config` feature exposes only config
   v2 and MUST remain free of `anyhow` and plaintext v1 config APIs.
   `os-credentials` is the boundary that may add the concrete secret-store adapter.
 - The `zann-client` `sync` feature MUST compose `session` and `zann-crypto`
   explicitly while remaining free of `zann-db`, direct SQLx/SQLite persistence, `dirs`,
-  `zann-keystore` and `keyring`. Its injected local port
+  `zann-keystore` and `keyring` / `keyring-core`. Its injected local port
   owns atomic persistence, but the engine owns validation, merge/delete policy
   and exact pending-aware CAS expectations. Push and pull pages are fully validated
   before local I/O; cursor and durable `last_seq` advance only in the page
@@ -317,7 +319,7 @@ than client editor preferences. The legacy Tauri syllable generator has been del
   narrow `ConfigRepository` generation-lease and binding surface,
   `zann-db` with SQLite, `zann-core`, `zann-crypto` and bounded runtime/value
   support such as `uuid`, `chrono` and `tokio`. It MUST NOT depend on
-  `reqwest`, `dirs`, `keyring`, a UI crate or direct
+  `reqwest`, `dirs`, `keyring`, `keyring-core`, a UI crate or direct
   SQLx. Its production constructor binds one absolute `ClientPaths` root to an
   absolute, normalized, private, already-existing regular SQLite file; missing
   files are never created and injected pools remain test-only. The opener
@@ -356,7 +358,7 @@ The following markers in a shell are architectural signals and require either
 removal or an exact migration exception:
 
 - HTTP endpoint literals, bearer header construction and wire response parsing;
-- direct `reqwest`, `argon2`, `keyring`, SQL or database dependencies;
+- direct `reqwest`, `argon2`, `keyring`, `keyring-core`, SQL or database dependencies;
 - reading or writing the shared config filename outside `ConfigRepository`;
 - KDF parameters, ciphertext envelope or checksum algorithms;
 - sync cursor, version, conflict and deletion decisions;

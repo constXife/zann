@@ -1,0 +1,37 @@
+/* Reference colors for the prototype, independent of toolkit themes. */
+:root {color-scheme:dark;--shadow:#0005;--hover:#ffffff09;--r:9px;--gap:14px}
+body[data-theme=light] {color-scheme:light}
+* {box-sizing:border-box}
+body {margin:0; font:14px/1.4 system-ui,sans-serif; color:var(--ink); background:var(--paper)}
+button,input,select {font:inherit;color:inherit}
+button,a,.row,.seg,.tool {display:flex;align-items:center;gap:9px}
+a {text-decoration:none;color:var(--accent)}
+button,select {cursor:pointer}
+button {justify-content:center;background:transparent; border:1px solid transparent;
+  border-radius:var(--r);padding:7px 11px;min-height:34px;font-weight:530}
+button:hover,a:hover {background:var(--hover)}
+button:disabled {opacity:.48;cursor:default}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+button:active {filter:brightness(.9)}
+input:not([type=checkbox],[type=range]),select {border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 11px;min-width:0;max-width:100%}
+input,select {accent-color:var(--accent)}
+input::placeholder {color:var(--sub)}
+h1,h2,h3,h4,p,hr {margin:0}
+h1,h2,h3 {font-weight:650;letter-spacing:-.035em;line-height:1.22}
+h1 {font-size:26px} h2 {font-size:1.65em} h3 {font-size:1.2em}
+h4 {font-size:.76em;text-transform:uppercase;letter-spacing:.115em;color:var(--sub)}
+small,p {color:var(--sub)} small {display:block;font-size:.88em}
+hr {border:none;border-top:1px solid var(--line)}
+.icon {width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.tool {padding:0;width:34px;flex:none}
+.primary {background:var(--accent);color:var(--on);font-weight:650}
+.primary:hover {background:var(--accent);filter:brightness(1.08)}
+.secondary {background:var(--surface);border-color:var(--line)}
+.chosen,.chip {background:var(--tint);color:var(--accent)}
+.danger,.tone2 {color:var(--danger)}
+.gold,.tone0 {color:var(--gold)}
+.gold svg {fill:currentColor}
+.tone1 {color:var(--accent)}
+hr {width:100%}
+* {scrollbar-width:thin;scrollbar-color:var(--outline) transparent}
+[hidden] {display:none!important}

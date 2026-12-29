@@ -1,4 +1,8 @@
+pub(super) const ROW_HEIGHT: f32 = 64.0;
 use super::*;
+use crate::brand;
+mod inspector;
+use cosmic::iced::advanced::text::{Ellipsize, EllipsizeHeightLimit, Wrapping};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListEmptyState {
@@ -61,93 +65,42 @@ impl State {
             .into()
     }
 
-    /// The detail column remains present with no selection so choosing an item
-    /// never changes the list's geometry.
-    fn detail_view(&self) -> Element<'_, Message> {
-        let spacing = theme::spacing();
-        let body: Element<'_, Message> = match (
-            self.editor.as_ref(),
-            self.history.as_ref(),
-            self.detail.as_ref(),
-        ) {
-            (Some(editor), _, _) => widget::scrollable(editor.view().map(Message::Editor))
-                .height(Length::Fill)
-                .apply(widget::container)
-                .padding(spacing.space_s)
-                .into(),
-            (None, Some(history), _) => history.view().map(Message::History),
-            (None, None, Some(detail)) => {
-                let header = widget::row::with_capacity(3)
-                    .push(
-                        widget::container(widget::tooltip(
-                            widget::text::title4(zann_ui_core::item::display_item_title(
-                                &detail.title,
-                            )),
-                            widget::text::body(detail.title.clone()),
-                            widget::tooltip::Position::Bottom,
-                        ))
-                        .width(Length::Fill),
-                    )
-                    .push(
-                        widget::button::standard(t("items.historyOpen"))
-                            .on_press_maybe(self.detail_ready().then_some(Message::OpenHistory)),
-                    )
-                    .push(
-                        widget::button::standard(t("common.edit"))
-                            .on_press_maybe(self.detail_ready().then_some(Message::OpenEdit)),
-                    )
-                    .spacing(spacing.space_s)
-                    .align_y(Alignment::Center);
-                widget::column::with_capacity(2)
-                    .push(header)
-                    .push(
-                        widget::scrollable(
-                            detail
-                                .view_with_interactions(self.temporary_reveal, self.detail_ready())
-                                .map(Message::Detail),
-                        )
-                        .height(Length::Fill),
-                    )
-                    .spacing(spacing.space_s)
-                    .padding(spacing.space_s)
-                    .width(Length::Fill)
-                    .max_width(super::super::DETAIL_CONTENT_MAX)
-                    .into()
-            }
-            (None, None, None) => {
-                let mut placeholder = widget::column::with_capacity(2).spacing(spacing.space_s);
-                if let Some(error) = &self.selection.error {
-                    placeholder = placeholder.push(widget::text::body(error.clone()));
-                    if let Some(id) = self.selected_item_id() {
-                        placeholder = placeholder.push(
-                            widget::button::standard(t("common.retry"))
-                                .on_press(Message::Select(id.to_owned())),
-                        );
-                    }
-                } else if self.selection.loading() {
-                    if self.selection.show_loading {
-                        placeholder = placeholder.push(widget::text::body(t("common.loading")));
-                    }
-                } else {
-                    placeholder = placeholder.push(widget::text::body(t("items.detailsHint")));
-                }
-                super::super::centered(placeholder)
-            }
-        };
-
-        body
+    fn other_matches(&self) -> usize {
+        filtered_indices(
+            &self.items,
+            &ItemFilter {
+                query: self.filter().query,
+                ..Default::default()
+            },
+        )
+        .len()
     }
 
     fn list_view(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
-        let visible = self.visible();
+        let visible: Vec<_> = self.visible_rows().collect();
         let search = widget::text_input::search_input(t("items.searchPlaceholder"), &self.query)
             .id(self.search_id.clone())
+            .on_focus(Message::SearchFocus(true))
+            .on_unfocus(Message::SearchFocus(false))
+            .on_submit(|_| Message::OpenResult)
             .on_input(Message::QueryInput)
             .on_clear(Message::ClearQuery)
             .width(Length::Fill);
 
-        let mut create = widget::button::suggested(t("common.create"));
+        let search = widget::row::with_capacity(2)
+            .push(search)
+            .push(
+                widget::button::icon(widget::icon::from_name("view-filter-symbolic"))
+                    .tooltip(t("nav.folders"))
+                    .selected(self.results.filters_open || self.results.folder != FolderFilter::Any)
+                    .on_press_maybe(self.can_focus_search().then_some(Message::ToggleFilters)),
+            )
+            .spacing(spacing.space_xs)
+            .align_y(Alignment::Center);
+        let mut create = widget::button::icon(widget::icon::from_name("list-add-symbolic"))
+            .class(theme::Button::Suggested)
+            .tooltip(format!("{} · Ctrl+N", t("common.create")));
         if self.can_create() {
             create = create.on_press(Message::OpenCreate);
         }
@@ -190,15 +143,34 @@ impl State {
                         .push(widget::text::body(t("common.loading")))
                 }
                 ListEmptyState::NoSearchResults => {
-                    content = content
-                        .push(widget::text::body(t("items.noSearchResults")))
-                        .push(
-                            widget::button::standard(t("items.clearSearch"))
-                                .on_press(Message::ClearFilters),
-                        );
+                    let count = self.other_matches();
+                    content = content.push(widget::text::body(t(if count > 0 {
+                        "items.noFilteredResults"
+                    } else {
+                        "items.noSearchResults"
+                    })));
+                    if count > 0 {
+                        let label = if self.next_cursor.is_some() {
+                            t("items.allMatches")
+                        } else {
+                            format!("{} ({count})", t("nav.allItems"))
+                        };
+                        content = content
+                            .push(widget::button::suggested(label).on_press(Message::AllMatches));
+                    }
+                    content = content.push(
+                        widget::button::standard(t("items.clearSearch"))
+                            .on_press(Message::ClearFilters),
+                    );
                 }
                 ListEmptyState::EmptyCategory => {
                     content = content.push(widget::text::body(t("workspace.emptyBody")));
+                    if self.results.folder != FolderFilter::Any && self.other_matches() > 0 {
+                        content = content.push(
+                            widget::button::standard(t("nav.allItems"))
+                                .on_press(Message::AllMatches),
+                        );
+                    }
                     if let Some(action) = self.empty_create_action() {
                         let button = widget::button::suggested(t(&action.label_key))
                             .on_press_maybe(self.can_create().then_some(Message::OpenCreate));
@@ -213,15 +185,27 @@ impl State {
                 .into()
         } else {
             let selected = self.selected_item_id();
-            let mut column = widget::list_column();
-            for item in &visible {
-                column = column.add(
-                    widget::list::button(item_row(item))
-                        .selected(selected == Some(item.id.as_str()))
-                        .on_press(Message::Select(item.id.clone())),
+            let mut column = widget::column::with_capacity(visible.len());
+            let muted = brand::muted();
+            for (index, row) in visible.iter().enumerate() {
+                let id = &row.summary.id;
+                let active = self
+                    .results
+                    .cursor
+                    .map_or(selected == Some(id.as_str()), |cursor| cursor == index);
+                column = column.push(
+                    widget::button::custom(item_row(row, active, muted))
+                        .id(row.button_id.clone())
+                        .class(brand::row(active))
+                        .padding([8, 12])
+                        .height(Length::Fixed(ROW_HEIGHT))
+                        .width(Length::Fill)
+                        .on_press_maybe(
+                            self.can_focus_search().then(|| Message::Select(id.clone())),
+                        ),
                 );
             }
-            column.into_element()
+            column.into()
         };
 
         let list_status = if visible.is_empty() && !self.searching && !self.busy {
@@ -236,7 +220,7 @@ impl State {
                     ("total", &self.total.to_string()),
                 ],
             )
-        } else {
+        } else if self.next_cursor.is_some() {
             t_args(
                 "items.loadedCount",
                 &[
@@ -245,29 +229,61 @@ impl State {
                     ("shown", &visible.len().to_string()),
                 ],
             )
+        } else {
+            String::new()
         };
         let footer = widget::row::with_capacity(1)
             .push(widget::text::caption(list_status))
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
 
-        let mut content = widget::column::with_capacity(5)
+        let mut content = widget::column::with_capacity(6)
             .push(search)
-            .push(self.dates.view())
-            .push(toolbar)
-            .push(
-                widget::scrollable(list)
-                    .height(Length::Fill)
-                    .on_scroll(|viewport| {
-                        let offset = viewport.absolute_offset().y;
-                        let bounds = viewport.bounds();
-                        let content = viewport.content_bounds();
-                        Message::ListScrolled {
-                            remaining: (content.height - offset - bounds.height).max(0.0),
-                            viewport_height: bounds.height,
-                        }
-                    }),
+            .push(self.dates.view());
+        if self.results.filters_open {
+            let labels: Vec<_> = self
+                .results
+                .folders
+                .iter()
+                .map(|folder| match folder {
+                    FolderFilter::Any => t("items.allFolders"),
+                    FolderFilter::WithoutFolder => t("nav.noFolder"),
+                    FolderFilter::Path(path) => path.clone(),
+                })
+                .collect();
+            let current = self
+                .results
+                .folders
+                .iter()
+                .position(|f| f == &self.results.folder);
+            content = content
+                .push(widget::dropdown(labels, current, Message::ChooseFolder).width(Length::Fill));
+        } else if self.results.folder != FolderFilter::Any {
+            let label = match &self.results.folder {
+                FolderFilter::Path(path) => path.clone(),
+                _ => t("nav.noFolder"),
+            };
+            content = content.push(
+                widget::button::text(label)
+                    .leading_icon(widget::icon::from_name("folder-symbolic"))
+                    .trailing_icon(widget::icon::from_name("window-close-symbolic"))
+                    .on_press(Message::ChooseFolder(0)),
             );
+        }
+        content = content.push(toolbar).push(
+            widget::scrollable(list)
+                .id("vault-results")
+                .height(Length::Fill)
+                .on_scroll(|viewport| {
+                    let offset = viewport.absolute_offset().y;
+                    let bounds = viewport.bounds();
+                    let content = viewport.content_bounds();
+                    Message::ListScrolled {
+                        remaining: (content.height - offset - bounds.height).max(0.0),
+                        viewport_height: bounds.height,
+                    }
+                }),
+        );
 
         if let Some(error) = self.displayed_error() {
             content = content.push(
@@ -298,18 +314,27 @@ pub(super) fn vault_label(vault: &VaultSummary) -> String {
     } else {
         t("nav.personal")
     };
-    format!("{kind} · {} ({})", vault.name, vault.item_count)
+    if vault.name == kind {
+        format!("{kind} ({})", vault.item_count)
+    } else {
+        format!("{kind} · {} ({})", vault.name, vault.item_count)
+    }
 }
 
-fn item_row(item: &ItemSummary) -> Element<'_, Message> {
-    let spacing = theme::spacing();
-    // The title names the item; the caption says who or where it is for
-    // and where it lives.
-    let mut text = widget::column::with_capacity(2).push(widget::tooltip(
-        widget::text::body(zann_ui_core::item::display_item_title(&item.title)),
-        widget::text::body(item.title.clone()),
-        widget::tooltip::Position::Bottom,
-    ));
+fn item_row(
+    row: &ItemSummaryView,
+    active: bool,
+    muted: cosmic::iced::Color,
+) -> Element<'_, Message> {
+    let item = &row.summary;
+    let mut title = widget::text::heading(zann_ui_core::item::display_item_title(&item.title))
+        .wrapping(Wrapping::None)
+        .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+        .width(Length::Fill);
+    if active {
+        title = title.class(brand::accent());
+    }
+    let mut text = widget::column::with_capacity(2).spacing(3).push(title);
     let subtitle = item.subtitle.as_ref().map(|subtitle| subtitle.as_str());
     if let Some(caption) = item
         .search_match
@@ -317,16 +342,39 @@ fn item_row(item: &ItemSummary) -> Element<'_, Message> {
         .map(crate::i18n::search_caption)
         .or_else(|| zann_ui_core::item_caption(subtitle, &item.path))
     {
-        text = text.push(widget::text::caption(caption));
+        text = text.push(
+            widget::text::caption(caption)
+                .class(muted)
+                .wrapping(Wrapping::None)
+                .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                .width(Length::Fill),
+        );
     }
     widget::row::with_capacity(2)
-        .push(
-            widget::icon::from_name(item_icon(&item.type_id))
-                .size(20)
-                .icon(),
-        )
+        .height(Length::Fill)
+        .push(item_icon(&item.type_id, row.favicon.as_ref(), 28))
         .push(text.width(Length::Fill))
-        .spacing(spacing.space_s)
+        .spacing(12)
         .align_y(Alignment::Center)
         .into()
+}
+
+fn item_icon(
+    type_id: &str,
+    favicon: Option<&widget::icon::Handle>,
+    size: u16,
+) -> widget::icon::Icon {
+    if let Some(favicon) = favicon {
+        return favicon.clone().icon().size(size);
+    }
+
+    let name = match type_id {
+        "login" => "dialog-password-symbolic",
+        "note" => "text-x-generic-symbolic",
+        "card" => "payment-card-symbolic",
+        "identity" => "contact-new-symbolic",
+        "api" => "network-server-symbolic",
+        _ => "view-list-symbolic",
+    };
+    widget::icon::from_name(name).size(size).icon()
 }

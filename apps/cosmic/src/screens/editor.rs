@@ -25,7 +25,7 @@ use crate::i18n::{has, t};
 mod autofill;
 mod fields;
 use fields::field_row;
-use zann_ui_core::item_editor::MatchMode;
+use zann_ui_core::item_editor::MatchRules;
 
 const FIELD_KINDS: &[FieldKind] = &[
     FieldKind::Text,
@@ -45,6 +45,9 @@ pub struct State {
     mode: Mode,
     name: String,
     folder: String,
+    name_id: cosmic::iced::widget::Id,
+    dirty: bool,
+    confirming: bool,
     draft: ItemDraft,
     revealed: Vec<bool>,
     multiline: Vec<Option<widget::text_editor::Content>>,
@@ -56,12 +59,11 @@ pub struct State {
 
 #[derive(Clone)]
 pub enum Message {
-    MatchMode(MatchMode),
-    MatchPattern(String),
     Name(String),
     Folder(String),
-    #[cfg(test)]
-    Path(String),
+    SetRules(usize, MatchRules),
+    AddWebsite,
+    RemoveWebsite(usize),
     Type(String),
     FieldKey(usize, String),
     FieldValue(usize, String),
@@ -73,6 +75,7 @@ pub enum Message {
     AddField,
     AddSchemaField(String, FieldKind),
     RemoveField(usize),
+    Discard,
     Cancel,
     Submit,
 }
@@ -82,12 +85,11 @@ pub enum Message {
 impl fmt::Debug for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MatchMode(mode) => formatter.debug_tuple("MatchMode").field(mode).finish(),
-            Self::MatchPattern(_) => formatter.write_str("MatchPattern(<redacted>)"),
             Self::Name(_) => formatter.write_str("Name(<redacted>)"),
             Self::Folder(_) => formatter.write_str("Folder(<redacted>)"),
-            #[cfg(test)]
-            Self::Path(_) => formatter.write_str("Path(<redacted>)"),
+            Self::SetRules(_, rules) => formatter.debug_tuple("SetRules").field(rules).finish(),
+            Self::AddWebsite => formatter.write_str("AddWebsite"),
+            Self::RemoveWebsite(_) => formatter.write_str("RemoveWebsite"),
             Self::Type(value) => formatter.debug_tuple("Type").field(value).finish(),
             Self::FieldKey(index, _) => formatter
                 .debug_tuple("FieldKey")
@@ -123,6 +125,7 @@ impl fmt::Debug for Message {
                 .field(kind)
                 .finish(),
             Self::RemoveField(index) => formatter.debug_tuple("RemoveField").field(index).finish(),
+            Self::Discard => formatter.write_str("Discard"),
             Self::Cancel => formatter.write_str("Cancel"),
             Self::Submit => formatter.write_str("Submit"),
         }
@@ -165,6 +168,9 @@ impl State {
             mode,
             name,
             folder,
+            name_id: cosmic::iced::widget::Id::unique(),
+            dirty: false,
+            confirming: false,
             draft,
             revealed,
             multiline,
@@ -178,6 +184,14 @@ impl State {
     pub fn hide_revealed(&mut self) {
         self.revealed.fill(false);
         self.generator_field = None;
+    }
+
+    pub(super) fn focus_name(&self) -> cosmic::iced::Task<Message> {
+        widget::text_input::focus(self.name_id.clone())
+    }
+
+    pub(super) fn can_submit(&self) -> bool {
+        !self.busy && !self.confirming && self.generator_field.is_none()
     }
 
     pub fn is_busy(&self) -> bool {
@@ -200,19 +214,49 @@ impl State {
         if self.busy {
             return Outcome::None;
         }
+        if self.confirming {
+            return match message {
+                Message::Discard => Outcome::Cancel,
+                Message::Cancel => {
+                    self.confirming = false;
+                    Outcome::None
+                }
+                _ => Outcome::None,
+            };
+        }
+        self.dirty |= match &message {
+            Message::Name(value) => value != &self.name,
+            Message::Folder(value) => value != &self.folder,
+            Message::SetRules(..)
+            | Message::AddWebsite
+            | Message::RemoveWebsite(_)
+            | Message::FieldKey(..)
+            | Message::FieldValue(..)
+            | Message::Multiline(..)
+            | Message::FieldKind(..)
+            | Message::AddField
+            | Message::AddSchemaField(..)
+            | Message::RemoveField(_) => true,
+            _ => false,
+        };
         match message {
-            Message::MatchMode(mode) => self.update_match_rules(Some(mode), None),
-            Message::MatchPattern(pattern) => self.update_match_rules(None, Some(pattern)),
             Message::Name(value) => self.name = value,
             Message::Folder(value) => self.folder = value,
-            #[cfg(test)]
-            Message::Path(value) => {
-                self.draft.path = value;
-                self.name = self.draft.name().to_string();
-                self.folder = self.draft.folder().unwrap_or_default().to_string();
+            Message::SetRules(slot, rules) => {
+                let result = self.draft.set_login_match_rules(slot, rules);
+                self.website_edit(result);
+            }
+            Message::AddWebsite => {
+                let result = self.draft.add_website();
+                self.website_edit(result);
+            }
+            Message::RemoveWebsite(slot) => {
+                let result = self.draft.remove_website(slot);
+                self.website_edit(result);
             }
             Message::Type(value) => match self.draft.set_type(value) {
                 Ok(true) => {
+                    self.dirty = true;
                     self.generator_field = None;
                     self.revealed = initial_reveals(&self.mode, &self.draft);
                     self.multiline = self
@@ -286,6 +330,7 @@ impl State {
                         match self.generator.generate() {
                             Ok(value) => {
                                 field.value.value = value.into_string();
+                                self.dirty = true;
                                 self.revealed[index] = false;
                                 self.error = None;
                                 self.generator_field = None;
@@ -330,7 +375,16 @@ impl State {
                     self.multiline.remove(index);
                 }
             }
-            Message::Cancel => return Outcome::Cancel,
+            Message::Cancel => {
+                if self.generator_field.is_some() {
+                    self.generator_field = None;
+                } else if self.dirty {
+                    self.confirming = true;
+                } else {
+                    return Outcome::Cancel;
+                }
+            }
+            Message::Discard => return Outcome::Cancel,
             Message::Submit => match self.save_request() {
                 Ok(request) => {
                     self.set_busy(true);
@@ -372,6 +426,27 @@ impl State {
 
     pub fn view(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
+        if self.confirming {
+            return super::centered(
+                widget::column::with_capacity(3)
+                    .push(widget::text::title4(t("create.discardTitle")))
+                    .push(widget::text::body(t("items.discardChanges")))
+                    .push(
+                        widget::row::with_capacity(2)
+                            .push(
+                                widget::button::suggested(t("items.keepEditing"))
+                                    .on_press(Message::Cancel),
+                            )
+                            .push(
+                                widget::button::destructive(t("items.discard"))
+                                    .on_press(Message::Discard),
+                            )
+                            .spacing(spacing.space_s),
+                    )
+                    .spacing(spacing.space_s)
+                    .width(Length::Shrink),
+            );
+        }
         let type_ids: Vec<_> = editable_field_schemas()
             .map(|(type_id, _)| type_id.as_str())
             .collect();
@@ -408,6 +483,7 @@ impl State {
             .push(widget::text::caption(t("create.itemTitle")))
             .push(
                 widget::text_input::text_input(name_placeholder, &self.name)
+                    .id(self.name_id.clone())
                     .on_input(Message::Name)
                     .width(Length::Fill),
             )
@@ -421,16 +497,18 @@ impl State {
             .width(Length::Fill)
             .max_width(super::DETAIL_CONTENT_MAX);
 
+        let websites = (self.draft.type_id == "login").then(|| self.draft.login_websites());
         let today = jiff::Zoned::now();
         let now_year_month = (
             i32::from(today.year()),
-            u32::try_from(today.month()).unwrap_or(1),
+            u32::try_from(today.month()).expect("positive calendar month"),
         );
 
         let mut index = 0;
         while index < self.draft.fields.len() {
             let field = &self.draft.fields[index];
-            if self.is_match_rules_field(&field.key) {
+            if matches!(&websites, Some(Ok(sites)) if sites.iter().any(|site| site.url_index == index || site.rules_index == Some(index)))
+            {
                 index += 1;
                 continue;
             }
@@ -486,16 +564,12 @@ impl State {
             index += 1;
         }
 
-        if let Some(controls) = self.match_rules_view() {
-            form = form.push(controls);
-        }
-
         let mut add_controls = widget::row::with_capacity(4)
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
         if let Some(schema) = field_schemas().get(&self.draft.type_id) {
             for def in schema.main.iter().chain(schema.advanced.iter()) {
-                if self.is_match_rules_field(&def.key)
+                if (websites.is_some() && matches!(def.key.as_str(), "url" | "match_rules"))
                     || self.draft.fields.iter().any(|field| field.key == def.key)
                 {
                     continue;
@@ -524,8 +598,26 @@ impl State {
             .push(widget::divider::horizontal::default())
             .push(organization_section)
             .push(widget::divider::horizontal::default());
+        if let Some(result) = websites {
+            match result {
+                Ok(sites) => form = form.push(self.websites_view(sites)),
+                Err(error) => form = form.push(widget::text::caption(t(error.translation_key()))),
+            }
+        }
+
+        let mut layout = widget::column::with_capacity(4)
+            .push(
+                widget::scrollable(
+                    widget::container(form).padding(cosmic::iced::Padding::ZERO.right(12)),
+                )
+                .height(Length::Fill),
+            )
+            .push(widget::divider::horizontal::default())
+            .spacing(spacing.space_s)
+            .width(Length::Fill)
+            .max_width(super::DETAIL_CONTENT_MAX);
         if let Some(error) = self.error.as_ref() {
-            form = form.push(widget::text::caption(error.clone()));
+            layout = layout.push(widget::text::caption(error.clone()));
         }
 
         let mut save = widget::button::suggested(if self.busy {
@@ -533,7 +625,7 @@ impl State {
         } else {
             t("common.save")
         });
-        if !self.busy {
+        if self.can_submit() {
             save = save.on_press(Message::Submit);
         }
         let mut cancel = widget::button::standard(t("common.cancel"));
@@ -541,18 +633,19 @@ impl State {
             cancel = cancel.on_press(Message::Cancel);
         }
 
-        form.push(
-            widget::container(
-                widget::row::with_capacity(2)
-                    .push(cancel)
-                    .push(save)
-                    .spacing(spacing.space_s)
-                    .align_y(Alignment::Center),
+        layout
+            .push(
+                widget::container(
+                    widget::row::with_capacity(2)
+                        .push(cancel)
+                        .push(save)
+                        .spacing(spacing.space_s)
+                        .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .align_x(Alignment::End),
             )
-            .width(Length::Fill)
-            .align_x(Alignment::End),
-        )
-        .into()
+            .into()
     }
 }
 
@@ -602,7 +695,8 @@ mod tests {
     #[test]
     fn create_request_contains_typed_payload() {
         let mut editor = State::create("login").expect("known template");
-        editor.update(Message::Path("personal/mail".to_string()));
+        editor.update(Message::Name("mail".to_string()));
+        editor.update(Message::Folder("personal".to_string()));
         editor.update(Message::FieldValue(0, "alice@example.com".to_string()));
         editor.update(Message::FieldValue(1, "secret".to_string()));
 
@@ -610,6 +704,7 @@ mod tests {
             panic!("valid form should submit");
         };
         assert_eq!(request.title, "mail");
+        assert_eq!(request.path, "personal/mail");
         assert_eq!(request.type_id, "login");
         let payload: Value = serde_json::from_str(&request.payload_json).expect("payload JSON");
         assert_eq!(payload["typeId"], "login");
@@ -620,7 +715,7 @@ mod tests {
     #[test]
     fn duplicate_keys_do_not_submit() {
         let mut editor = State::create("note").expect("known template");
-        editor.update(Message::Path("notes/one".to_string()));
+        editor.update(Message::Name("one".to_string()));
         editor.update(Message::AddField);
         editor.update(Message::FieldKey(1, "text".to_string()));
         assert!(matches!(editor.update(Message::Submit), Outcome::None));
@@ -664,7 +759,7 @@ mod security_tests {
     fn explicit_reveals_are_reset_without_changing_the_draft() {
         let detail = Detail::parse(ItemDetail { id:"id".into(), title:"t".into(), path:"item".into(), type_id:"note".into(), payload_json:r#"{"v":1,"typeId":"note","fields":{"text":{"kind":"text","value":"private","meta":{"masked":true}}}}"#.into() }).unwrap();
         let mut editor = State::edit(&detail).unwrap();
-        assert!(editor.draft.fields[0].masked());
+        assert!(editor.draft.fields[0].masked_for(&editor.draft.type_id));
         editor.update(Message::ToggleReveal(0));
         assert!(editor.revealed[0]);
         editor.hide_revealed();

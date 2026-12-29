@@ -24,6 +24,7 @@ impl State {
         }
 
         let mut form = widget::column::with_capacity(5)
+            .push(crate::brand::welcome_mark())
             .push(widget::text::title3(t(title)))
             .push(
                 widget::text_input::secure_input(

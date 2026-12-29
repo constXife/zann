@@ -181,3 +181,67 @@ fn pairing_and_server_identity_survive_restart_and_revoke_is_durable() {
         }
     ));
 }
+
+#[test]
+fn second_website_matches_once_and_fill_rechecks_the_current_rule() {
+    use zann_client::app::local::ItemUpdate;
+    use zann_ui_core::item_editor::{ItemDraft, MatchRules};
+    let fixture = Fixture::new();
+    let id = fixture.login("Work", "https://auth.example.com");
+    let item = fixture.vault.item_get(id.clone()).unwrap();
+    let mut draft = ItemDraft::edit(item.path.clone(), &item.payload_json).unwrap();
+    draft
+        .set_login_match_rules(0, MatchRules::RegistrableDomain)
+        .unwrap();
+    draft.add_website().unwrap();
+    let url = "https://git.example.com/login";
+    let index = draft.login_websites().unwrap()[1].url_index;
+    draft.fields[index].value.value = url.into();
+    let save = |draft: &ItemDraft| {
+        let item = draft.save().unwrap();
+        fixture
+            .vault
+            .item_update(
+                id.clone(),
+                ItemUpdate {
+                    title: item.title,
+                    path: item.path,
+                    type_id: item.type_id,
+                    payload_json: item.payload_json,
+                },
+            )
+            .unwrap();
+    };
+    save(&draft);
+    let daemon = fixture.daemon();
+    let mut client = Client::connect(&fixture, &daemon, 12);
+    client.pair(&daemon);
+    let reply = client.send(query(url));
+    let Reply::Matches { page } = &reply else {
+        panic!("expected query results")
+    };
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].item_id, id);
+    assert_eq!(page.items[0].saved_host, "git.example.com");
+    let fill = || Request::Fill {
+        context: context(url),
+        item_id: id.clone(),
+        gesture: true,
+        include_totp: true,
+    };
+    assert!(matches!(
+        client.send(fill()),
+        Reply::Filled { totp: Some(_), .. }
+    ));
+    draft.set_login_match_rules(1, MatchRules::Never).unwrap();
+    save(&draft);
+    assert!(matches!(&client.send(query(url)), Reply::Matches { page } if page.items.is_empty()));
+    // A refused fill ends this IPC channel.
+
+    assert!(matches!(
+        client.send(fill()),
+        Reply::Error {
+            code: ErrorCode::Refused
+        }
+    ));
+}

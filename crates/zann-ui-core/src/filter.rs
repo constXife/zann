@@ -94,13 +94,21 @@ impl TextQuery {
 
 /// Positions of the items that pass `filter`, for list views that index back
 /// into the unfiltered item vector.
+///
+/// When `filter.query` is non-empty, matching indices are stably ordered by
+/// `zann_core::vault_search::SearchRanker` relevance so client-side narrowing
+/// matches local SQLite search ranking.
 pub fn filtered_indices<I: ItemLike>(items: &[I], filter: &ItemFilter) -> Vec<usize> {
-    items
+    let mut indices: Vec<usize> = items
         .iter()
         .enumerate()
         .filter(|(_, item)| filter.matches(*item))
         .map(|(index, _)| index)
-        .collect()
+        .collect();
+    if let Some(ranker) = zann_core::vault_search::SearchRanker::new(&filter.query) {
+        indices.sort_by_key(|&index| ranker.rank_name(items[index].title()));
+    }
+    indices
 }
 
 #[cfg(test)]
@@ -201,5 +209,34 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(filtered_indices(&items, &filter), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn query_ranks_matches_by_canonical_relevance_with_stable_ties() {
+        let items = vec![
+            item(
+                "battle.net друг марго",
+                "login",
+                "games/margo-friend",
+                false,
+            ),
+            item("Battle.net Margo", "login", "games/margo", false),
+            item("Battle.net (2)", "login", "games/bnet-2", false),
+            item("Battle.net", "login", "games/bnet", false),
+            item("My Battle.net Alt", "login", "games/alt", false),
+            item("WoW Account", "login", "batt/wow", false),
+        ];
+
+        let prefix = ItemFilter {
+            query: "batt".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(filtered_indices(&items, &prefix), vec![3, 2, 1, 0, 4, 5]);
+
+        let exact = ItemFilter {
+            query: "battle.net".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(filtered_indices(&items, &exact), vec![3, 2, 1, 0, 4]);
     }
 }

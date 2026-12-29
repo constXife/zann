@@ -20,7 +20,9 @@ final class MobileWorkspaceTests: XCTestCase {
         let reveal = app.buttons["detail.reveal.password"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(reveal.frame.height, 44)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "detail.totp.")).firstMatch.exists)
+        let code = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "detail.totp.")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
         capture(app, "detail-portrait-masked")
         // The fixture holds copy feedback until a reset, so the accessible
         // value cannot expire before this check on a slow simulator.
@@ -49,9 +51,11 @@ final class MobileWorkspaceTests: XCTestCase {
         let name = app.textFields["editor.title"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
-        name.typeText(" edited")
-        let changedTitle = name.value as? String
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        name.typeText(" edited")
+        expectation(for: NSPredicate(format: "value CONTAINS %@", " edited"), evaluatedWith: name)
+        waitForExpectations(timeout: 5)
+        let changedTitle = try XCTUnwrap(name.value as? String)
         capture(app, "editor-keyboard-landscape")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -59,7 +63,7 @@ final class MobileWorkspaceTests: XCTestCase {
         capture(app, "editor-keyboard-portrait-draft")
         app.buttons["editor.save"].tap()
         XCTAssertTrue(app.buttons["workspace.edit"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[try XCTUnwrap(changedTitle)].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[changedTitle].firstMatch.waitForExistence(timeout: 5))
         capture(app, "detail-saved")
     }
 
@@ -112,9 +116,11 @@ final class MobileWorkspaceTests: XCTestCase {
         let number = app.textFields["editor.value.number"]
         XCTAssertTrue(number.waitForExistence(timeout: 5))
         number.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(number.waitForExistence(timeout: 5), "showing the keyboard must not re-mask")
         number.typeText("42424242424242429")
-        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242 9")
+        expectation(for: NSPredicate(format: "value == %@", "4242 4242 4242 4242 9"), evaluatedWith: number)
+        waitForExpectations(timeout: 5)
         number.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
         XCTAssertEqual(app.images["cardNetwork"].label, "Visa")

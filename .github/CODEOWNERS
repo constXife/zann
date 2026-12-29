@@ -27,6 +27,7 @@
 /crates/zann-passkey/ @constXife
 /crates/zann-core/src/item_policy.rs @constXife
 /crates/zann-autofill/ @constXife
+/crates/zann-yaml/ @constXife
 /crates/zann-crypto/ @constXife
 /crates/zann-core/src/auth.rs @constXife
 /crates/zann-core/src/api/auth.rs @constXife

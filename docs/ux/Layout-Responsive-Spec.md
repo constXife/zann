@@ -85,6 +85,16 @@ ownership.
 - COSMIC commands expose create, edit, sync and search using `Ctrl` shortcuts,
   with the same admission as their visible
   controls. Commands cannot open a hidden editor behind Settings or another draft.
+- In COSMIC, the filter beside search narrows the loaded results by folder
+  (including descendants). A category or folder with no matches offers a
+  return to all matching items without dropping the query. Show an exact
+  match count only when there are no outstanding pages.
+- In the search field, Up and Down move the highlight. Enter opens the
+  result and moves focus to the row. Only a loaded, selected card in the
+  active vault accepts Alt+1 (username), Alt+2 (password) and Alt+3 (current
+  one-time code). Copying never reveals a masked field. A checkmark and
+  message acknowledge the copy without including the value. Show the
+  configured clipboard timeout only when automatic clearing is enabled.
 - COSMIC shows the compositor's active keyboard layout and Caps Lock state in a
   reserved header slot, including on password screens. English layouts and their
   variants are hidden; Caps Lock is shown only while enabled. Layout is read from
@@ -205,6 +215,13 @@ VoiceOver/device pass remain acceptance work when no local iOS runtime exists.
 - On macOS, the History button in the selected card’s toolbar opens up to 20
   events. The preview sits beside the list when there is room and below it
   in a narrow detail column. Event timestamps use the system’s regional format.
+- In COSMIC, create and edit focus the name. The advanced section contains
+  the folder, optional fields and matching controls. Keep Cancel and Save
+  visible while scrolling. Ctrl+S saves. Escape closes the generator first,
+  then requests confirmation before discarding changes. Escape in that
+  confirmation resumes editing. After a local save or history restore, keep
+  the query, category and folder. If the item leaves the results, clear the
+  stale card and offer to show the saved item.
 - COSMIC field editors put key/type/delete controls above the full-width value;
   generator controls use a compact action beside the value. Inputs must remain
   usable at 1200×700 logical pixels with all three columns visible.
@@ -216,7 +233,7 @@ VoiceOver/device pass remain acceptance work when no local iOS runtime exists.
 - Local history snapshots are labelled as saved on this device, never as an active
   synchronization. An open history list refreshes metadata after successful sync
   while preserving the selected preview and its masking state.
-- Field templates come from `schemas/item_fields.json`. Draft validation and
+- Field templates come from `schemas/item_types.json`. Draft validation and
   payload construction for Rust clients belong to `zann-ui-core::item_editor`.
 - Duplicate or invalid field keys prevent submission. Editing preserves typed
   field metadata and payload extras. Unmasked multiline fields use a text area.

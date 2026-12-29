@@ -30,7 +30,7 @@ fn edit_preserves_typed_metadata_extras_and_supported_payload_version() {
     let json = r#"{"v":1,"typeId":"custom","fields":{"z":{"kind":"text","value":"sentinel","meta":{"masked":true,"multiline":true,"readonly":true}},"username":{"kind":"text","value":"user"}},"extra":{"issuer":"source"}}"#;
     let mut draft = ItemDraft::edit("group/item".into(), json).unwrap();
     assert_eq!(draft.fields[0].key, "username");
-    assert!(draft.fields[1].masked());
+    assert!(draft.fields[1].masked_for(&draft.type_id));
     draft.fields[1].value.value = "edited".into();
     let payload: serde_json::Value = serde_json::from_str(&draft.payload_json().unwrap()).unwrap();
     assert_eq!(payload["v"], 1);

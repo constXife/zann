@@ -17,6 +17,9 @@ targets:
     deploymentTarget: "13.0"
     sources:
       - Zann
+      # The tray mark is the one COSMIC uses, not a copy.
+      - path: ../../assets/icons/keyhole/zann-symbolic.svg
+        buildPhase: resources
     dependencies:
       - package: ZannCoreKit
     # Signing lives in Signing.xcconfig so a local, ignored file can add a team.
@@ -27,8 +30,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rlyeh.zann.apple
         PRODUCT_NAME: Zann
-        # The card-network catalog holds no app icon.
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: true

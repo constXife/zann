@@ -12,6 +12,7 @@ RUN /bin/bash -c 'printf "%s\n" \
   "members = [" \
   "  \"crates/zann-crypto\"," \
   "  \"crates/zann-core\"," \
+  "  \"crates/zann-yaml\"," \
   "  \"crates/zann-db\"," \
   "  \"crates/zann-server\"," \
   "]" \
@@ -55,6 +56,7 @@ RUN /bin/bash -c 'printf "%s\n" \
   "members = [" \
   "  \"crates/zann-crypto\"," \
   "  \"crates/zann-core\"," \
+  "  \"crates/zann-yaml\"," \
   "  \"crates/zann-db\"," \
   "  \"crates/zann-server\"," \
   "]" \

@@ -19,9 +19,9 @@ Measured in `main` at `a9e7fc1` on 2026-12-12:
 
 - Item-type definitions are split across four disconnected places that have already
   drifted:
-  1. [`schemas/item_fields.json`](../../schemas/item_fields.json) — `main`/`advanced`
+  1. `schemas/item_fields.json` — `main`/`advanced`
      creation templates, field kinds, and i18n labels;
-  2. [`schemas/security_profiles.yaml`](../../schemas/security_profiles.yaml) —
+  2. `schemas/security_profiles.yaml` —
      `masked_by_default`, `copyable`, `revealable`, `never_log_fields`, and
      `exposable_public_attrs`;
   3. [`crates/zann-core/src/item_subtitle.rs`](../../crates/zann-core/src/item_subtitle.rs)
@@ -48,7 +48,7 @@ Measured in `main` at `a9e7fc1` on 2026-12-12:
   - `apps/cosmic/src/screens/editor/fields.rs` and
     `apps/apple/Zann/Vault/FieldEditorRow.swift` attach the password generator button
     to every `FieldKind::Password` field, including card `number` and `cvv`.
-- `crates/zann-core/Cargo.toml` depends on the archived `serde_yaml` 0.9 crate solely
+- `crates/zann-core/Cargo.toml` depends on `zann-yaml` solely
   to parse `schemas/security_profiles.yaml`, pulling it into all portable core and
   mobile FFI builds.
 - `EncryptedPayload` ([`crates/zann-crypto/src/secrets.rs`](../../crates/zann-crypto/src/secrets.rs))
@@ -66,7 +66,7 @@ features do not mix in one diff.
 1. **Single canonical registry file:** replace `schemas/item_fields.json`,
    `schemas/security_profiles.yaml`, hardcoded `SUBTITLE_KEYS`, and global
    `FIELD_ORDER` with a single embedded [`schemas/item_types.json`](../../schemas/item_types.json)
-   owned by `zann-core` (`ItemTypeRegistry`). Remove `serde_yaml` from `zann-core`.
+   owned by `zann-core` (`ItemTypeRegistry`). Remove `zann-yaml` from `zann-core`.
    *(An optional generated JSON Schema via `schemars` can validate the file in IDE/CI.)*
 2. **Derive security profiles from the same registry:** `SecurityProfileRegistry` (and
    `GET /v1/system/security-profiles`) is derived from `ItemTypeRegistry`. Default
@@ -153,7 +153,7 @@ Evaluated per lever against the invariants in [`AGENTS.md`](../../AGENTS.md)
 
 | Lever | Trust and custody | SSoT and consolidation | Crash safety and bounds | Cost and verification |
 |---|---|---|---|---|
-| Unified `schemas/item_types.json` + `ItemTypeRegistry` | `+` Preserves passkey strict visibility and strengthens masking precedence (`schema.masked` cannot weaken `kind`/`meta`); removes unmaintained `serde_yaml` from `zann-core` | `+` Replaces 4 drifted definitions with 1 owner; `/v1/system/security-profiles` derived from it | `+` Static `OnceLock` parse of bounded embedded JSON; zero runtime I/O | `mixed` Single file for 13 types is trivial today, but concurrent PRs editing the same type can merge-conflict (debt row below) |
+| Unified `schemas/item_types.json` + `ItemTypeRegistry` | `+` Preserves passkey strict visibility and strengthens masking precedence (`schema.masked` cannot weaken `kind`/`meta`); removes `zann-yaml` from `zann-core` | `+` Replaces 4 drifted definitions with 1 owner; `/v1/system/security-profiles` derived from it | `+` Static `OnceLock` parse of bounded embedded JSON; zero runtime I/O | `mixed` Single file for 13 types is trivial today, but concurrent PRs editing the same type can merge-conflict (debt row below) |
 | Keep `FieldKind::Password` on wire | `+` Zero re-encryption or backup/history invalidation risk | `mixed` Keeps a small `"secret" -> "password"` mapping at schema load (debt row below) | `+` Preserves exact `v1` payload compatibility and golden fixtures (ADR 0009) | `+` Zero migration cost; verified by existing `zann-crypto` golden tests |
 | Strict `card` subtitle (`[bank, cardholder]`) | `+` Preserves the invariant that `item_subtitle` never reads secret fields | `+` Reuses `exposable` + `item_subtitle` check without special-casing `card` | `+` Bounded `ITEM_SUBTITLE_MAX_CHARS` single-line output | `+` Unit-tested in `item_subtitle.rs` and `schema_coverage.rs` |
 | Phase 2 `FieldFormat` (canonical storage, pure validators) | `+` Formats on display without duplicating secrets in memory; removes generator from card secrets | `+` Single Rust module in `zann-ui-core` projected via `zann-ffi` to Apple | `+` Pure, deterministic functions (`now` passed in); soft warnings never block save | `mixed` ~400–600 LOC across `zann-ui-core`, `zann-ffi`, COSMIC, and Apple — deferred to Phase 2 so Phase 1 stays small |
@@ -177,7 +177,7 @@ Evaluated per lever against the invariants in [`AGENTS.md`](../../AGENTS.md)
 ## Consequences and rejected alternatives
 
 - **Positive:** eliminates schema/profile/subtitle/order drift; fixes card field order
-  and `card_number`/`role_scope` labels across all clients; removes `serde_yaml` from
+  and `card_number`/`role_scope` labels across all clients; removes `zann-yaml` from
   `zann-core` and mobile FFI binaries; aligns card fields with FIDO CXF.
 - **Negative / costs:** one-time cutover across `zann-core`, `zann-ui-core`,
   `zann-server`, and `zann-cli` tests; Phase 2 (`FieldFormat`) adds ~400–600 LOC of
@@ -191,4 +191,4 @@ Evaluated per lever against the invariants in [`AGENTS.md`](../../AGENTS.md)
   - *Renaming `FieldKind::Password` on the wire now:* unnecessary breaking change for
     local vaults, history, backups, and golden fixtures for negligible benefit.
   - *Keeping `security_profiles.yaml` in YAML alongside `item_fields.json`:* preserves
-    dual-file drift and keeps the archived `serde_yaml` dependency in `zann-core`.
+    dual-file drift and keeps the `zann-yaml` dependency in `zann-core`.

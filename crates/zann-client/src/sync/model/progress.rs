@@ -11,6 +11,7 @@ pub enum SyncStage {
     LoadItemStates,
     CommitPullPage,
     Push,
+    SiteIcons,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

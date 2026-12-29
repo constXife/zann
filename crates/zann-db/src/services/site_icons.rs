@@ -39,6 +39,7 @@ impl LocalServices<'_> {
     }
 
     /// Only called for hosts admitted on one authenticated browser matches page.
+    /// The first capture is kept until this account's canonical copy arrives.
     pub async fn browser_site_icons(
         &self,
         storage: Uuid,
@@ -57,31 +58,43 @@ impl LocalServices<'_> {
         let mut icons = self
             .read_site_icons(storage, vault, &key, captures.keys().map(String::as_str))
             .await?;
-        let mut changed = Vec::new();
+        let mut captured = Vec::new();
         for (host, pixels) in captures {
             if let Some(pixels) = pixels {
-                if icons.get(&host) == Some(&pixels) {
-                    continue;
-                }
+                icons.entry(host.clone()).or_insert(pixels);
+            }
+            if let Some(pixels) = icons.get(&host) {
                 let tag = site_icon_tag(&key, storage, vault, &host);
-                let enc = encrypt_blob(&key, &pixels, tag.as_bytes())?.to_bytes();
-                changed.push((tag, enc));
-                icons.insert(host, pixels);
+                let pixels_enc = encrypt_blob(&key, pixels, tag.as_bytes())?.to_bytes();
+                let host_enc = seal_icon_host(&key, &tag, &host)?;
+                captured.push((tag, pixels_enc, host_enc));
             }
         }
-        if !changed.is_empty() {
+        if !captured.is_empty() {
             let mut insert = QueryBuilder::<Sqlite>::new(
-                "INSERT INTO site_icons(storage_id,vault_id,host_tag,pixels_enc) ",
+                "INSERT INTO site_icons(storage_id,vault_id,host_tag,pixels_enc,host_enc) ",
             );
-            insert.push_values(changed, |mut row, (tag, enc)| {
+            insert.push_values(captured, |mut row, (tag, enc, host_enc)| {
                 row.push_bind(storage)
                     .push_bind(vault)
                     .push_bind(tag)
-                    .push_bind(enc);
+                    .push_bind(enc)
+                    .push_bind(host_enc);
             });
-            insert.push(" ON CONFLICT(storage_id,vault_id,host_tag) DO UPDATE SET pixels_enc=excluded.pixels_enc");
+            insert.push(
+                " ON CONFLICT(storage_id,vault_id,host_tag) DO UPDATE
+                          SET host_enc=excluded.host_enc WHERE site_icons.host_enc IS NULL",
+            );
             insert.build().execute(self.pool).await?;
         }
         Ok(icons)
     }
+}
+
+pub(super) fn seal_icon_host(key: &SecretKey, tag: &str, host: &str) -> Result<Vec<u8>, Error> {
+    Ok(encrypt_blob(key, host.as_bytes(), &icon_host_aad(tag))?.to_bytes())
+}
+
+pub(super) fn icon_host_aad(tag: &str) -> Vec<u8> {
+    [b"host\0".as_slice(), tag.as_bytes()].concat()
 }

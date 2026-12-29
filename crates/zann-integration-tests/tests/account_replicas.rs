@@ -22,7 +22,7 @@ pub(super) fn client(root: &Path, credentials: Arc<Credentials>) -> AppClient {
     app.initialize(credentials.as_ref()).unwrap();
     app
 }
-fn add_account(
+pub(super) fn add_account(
     runtime: &tokio::runtime::Runtime,
     app: &AppClient,
     core: &LocalVault,

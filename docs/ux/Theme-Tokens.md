@@ -1,7 +1,15 @@
 # Theme Tokens (Light and Dark) - zann
 
-Goal: retain the shared semantic color baseline for native clients. Platform
-controls use toolkit-native styling; these tokens name the common roles.
+## COSMIC
+
+The Linux client uses [Emerald](brand.md#свет-и-цвет) in light and dark mode.
+[The native theme](../../apps/cosmic/src/brand.rs) maps the base, navigation,
+field, text, accent, warning and destructive roles to libcosmic. The toolkit
+derives interactive states and retains system spacing and corner radii.
+System high contrast takes priority. The [Keyhole mark](../../assets/icons/keyhole/zann.svg)
+uses a dark fill on light backgrounds and a light fill on dark backgrounds.
+
+The following reference tokens remain for other clients.
 
 ## Light Theme Tokens
 

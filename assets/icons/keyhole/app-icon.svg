@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <title>Zann</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#174a42"/>
+      <stop offset="100%" stop-color="#0d2b27"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#65dcb6" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#65dcb6" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="88" height="88" rx="22" fill="url(#tile)"/>
+  <rect x="6.75" y="6.75" width="86.5" height="86.5" rx="21.25" fill="none" stroke="url(#rim)" stroke-width="1.5"/>
+  <g transform="translate(50.8 49.4) scale(0.80) translate(-49 -51.5) rotate(32 50 54)">
+    <path fill="#65dcb6" fill-rule="evenodd" d="M46 30C34 27 25 35 27 46C39 47 38 60 27 58C15 72 23 95 50 95C77 95 85 72 73 58C62 60 61 47 73 46C75 35 66 27 54 30L54 12H46Z M46 66a8 8 0 1 1 8 0l4 17H42Z"/>
+    <g fill="#f3ba60">
+      <path d="M44 5Q50 1 56 5L54 19H46Z"/>
+      <path d="M41 11h18" stroke="#f3ba60" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

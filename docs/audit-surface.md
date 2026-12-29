@@ -16,6 +16,10 @@ a focused security review.
 
 The current surface covers:
 
+- YAML decoding and error redaction in `crates/zann-yaml/**`. The shared parser
+  accepts one document, rejects duplicate keys and YAML merge keys, and reports
+  only an error category and available source coordinates. Schema validation
+  stays with server settings, policies and delivery.
 - Apple path/credential-port composition and blocking-FFI execution in `apps/apple/Zann/Composition/**`,
   desktop service activation in `apps/apple/Zann/Platform/macOS/MacComposition.swift`,
   and native secret adapters in `apps/apple/Zann/Keychain*.swift`;
@@ -38,10 +42,13 @@ The current surface covers:
 
 - website origin parsing, PSL/equivalent-domain matching, login rules and fill
   admission in `crates/zann-autofill/**`, including the vendored data and pins;
-- Site icon handling in `crates/zann-db/src/services/site_icons.rs`,
-  `apps/extension/src/site-icons.js` and the browser IPC channel. A one-use
-  grant binds a page of admitted hosts to the channel and selected vault.
-  The local cache authenticates the scope and host tag with each ciphertext.
+- Site icon capture in `apps/extension/src/site-icons.js` and browser IPC.
+  A one-use grant binds admitted hosts to the channel and selected vault.
+  Replication in `crates/zann-client/src/sync/engine/site_icons.rs`,
+  `crates/zann-db/src/services/site_icon_sync.rs` and
+  `crates/zann-server/src/domains/sync/http/v1/site_icons.rs` binds the
+  authenticated account, vault and host to encrypted storage. The server
+  enforces vault read access and keeps each account's collection private.
 - local IPC authorization, replay protection, Noise/signature binding,
   private identity/pairing persistence and lifecycle in `crates/zann-daemon/**`;
 - the stateless framing/registration bridge in `crates/zann-native-host/**`

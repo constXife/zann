@@ -4,6 +4,9 @@ use std::sync::Arc;
 use base64::Engine;
 use zeroize::Zeroize;
 
+mod native;
+use native::OsKeyringBackend;
+
 use crate::{
     validate_secret_store_namespace, Keystore, KeystoreError, KeystoreStatus, KeystoreStatusReason,
     LegacySecretSource, SecretStore, SecretValue,
@@ -178,75 +181,13 @@ fn validate_utf16_byte_limit(
 }
 
 trait KeyringBackend: Send + Sync {
-    fn set_password(&self, entry: &BackendEntry, password: &str) -> keyring::Result<()>;
+    fn set_password(&self, entry: &BackendEntry, password: &str) -> keyring_core::Result<()>;
 
-    fn get_password(&self, entry: &BackendEntry) -> keyring::Result<String>;
+    fn get_password(&self, entry: &BackendEntry) -> keyring_core::Result<String>;
 
-    fn delete_password(&self, entry: &BackendEntry) -> keyring::Result<()>;
+    fn delete_password(&self, entry: &BackendEntry) -> keyring_core::Result<()>;
 
     fn get_legacy_password(&self, service: &str, account: &str) -> Result<String, KeystoreError>;
-}
-
-struct OsKeyringBackend;
-
-impl KeyringBackend for OsKeyringBackend {
-    fn set_password(&self, entry: &BackendEntry, password: &str) -> keyring::Result<()> {
-        keyring_entry(entry)?.set_password(password)
-    }
-
-    fn get_password(&self, entry: &BackendEntry) -> keyring::Result<String> {
-        keyring_entry(entry)?.get_password()
-    }
-
-    fn delete_password(&self, entry: &BackendEntry) -> keyring::Result<()> {
-        keyring_entry(entry)?.delete_password()
-    }
-
-    fn get_legacy_password(&self, service: &str, account: &str) -> Result<String, KeystoreError> {
-        get_os_legacy_password(service, account)
-    }
-}
-
-fn keyring_entry(entry: &BackendEntry) -> keyring::Result<keyring::Entry> {
-    match entry.target.as_deref() {
-        Some(target) => keyring::Entry::new_with_target(target, &entry.service, &entry.account),
-        None => keyring::Entry::new(&entry.service, &entry.account),
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn get_os_legacy_password(service: &str, account: &str) -> Result<String, KeystoreError> {
-    let entry = keyring::Entry::new(service, account).map_err(map_error)?;
-    let credential = entry
-        .get_credential()
-        .downcast_ref::<keyring::windows::WinCredential>()
-        .ok_or_else(|| KeystoreError::Internal {
-            message: "OS credential backend identity is unavailable".to_string(),
-        })?;
-    let before = credential.get_credential().map_err(map_error)?;
-    validate_windows_legacy_identity(service, account, &before.target_name, &before.username)?;
-    let mut secret = entry.get_password().map_err(map_error)?;
-    let after = match credential.get_credential() {
-        Ok(after) => after,
-        Err(error) => {
-            secret.zeroize();
-            return Err(map_error(error));
-        }
-    };
-    if let Err(error) =
-        validate_windows_legacy_identity(service, account, &after.target_name, &after.username)
-    {
-        secret.zeroize();
-        return Err(error);
-    }
-    Ok(secret)
-}
-
-#[cfg(not(target_os = "windows"))]
-fn get_os_legacy_password(service: &str, account: &str) -> Result<String, KeystoreError> {
-    keyring::Entry::new(service, account)
-        .and_then(|entry| entry.get_password())
-        .map_err(map_error)
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -263,16 +204,22 @@ fn validate_windows_legacy_identity(
     Ok(())
 }
 
-fn map_error(err: keyring::Error) -> KeystoreError {
+fn map_error(err: keyring_core::Error) -> KeystoreError {
     match err {
-        keyring::Error::NoEntry => KeystoreError::NotFound,
-        keyring::Error::BadEncoding(mut bytes) => {
+        keyring_core::Error::NoEntry => KeystoreError::NotFound,
+        keyring_core::Error::BadEncoding(mut bytes) => {
             bytes.zeroize();
             KeystoreError::Internal {
                 message: "stored secret is not valid UTF-8".to_string(),
             }
         }
-        keyring::Error::Ambiguous(_) => KeystoreError::Internal {
+        keyring_core::Error::BadDataFormat(mut bytes, _) => {
+            bytes.zeroize();
+            KeystoreError::Internal {
+                message: "invalid credential data in OS secret store".to_string(),
+            }
+        }
+        keyring_core::Error::Ambiguous(_) => KeystoreError::Internal {
             message: "multiple matching credentials in OS secret store".to_string(),
         },
         other => KeystoreError::Internal {
@@ -286,13 +233,11 @@ fn map_error(err: keyring::Error) -> KeystoreError {
 ///
 /// The physical namespace is versioned and disjoint from historical keyring-rs
 /// entries. Windows uses an explicit, canonical target through
-/// `Entry::new_with_target`; Linux and macOS use an injectively encoded service
+/// the store's `target` modifier. Linux and macOS use an injectively encoded service
 /// name. In addition to the common namespace contract, the Windows backend
 /// caps the account at 513 UTF-8 bytes and the generated target at 32,767
-/// bytes. It also limits `service.len() + account.len()` to 192 bytes so
-/// keyring-rs can safely build its metadata within Credential Manager's
-/// smaller comment field. These backend limits do not narrow Linux or macOS
-/// stores.
+/// bytes. The combined service and account metadata limit remains 192 bytes
+/// on Windows.
 #[derive(Clone)]
 pub struct KeyringSecretStore {
     backend: Arc<dyn KeyringBackend>,
@@ -399,7 +344,7 @@ impl SecretStore for KeyringSecretStore {
         let entry = generic_backend_entry(service, account, self.namespace_strategy);
         match self.backend.get_password(&entry) {
             Ok(secret) => Ok(Some(SecretValue::new(secret))),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(err) => Err(map_error(err)),
         }
     }
@@ -408,7 +353,7 @@ impl SecretStore for KeyringSecretStore {
         self.validate_namespace(service, account)?;
         let entry = generic_backend_entry(service, account, self.namespace_strategy);
         match self.backend.delete_password(&entry) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(err) => Err(map_error(err)),
         }
     }
@@ -552,7 +497,7 @@ impl Keystore for KeyringKeystore {
         validate_secret_store_namespace(&self.service, &self.account)?;
         let entry = legacy_backend_entry(&self.service, &self.account);
         match self.backend.delete_password(&entry) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(map_error(error)),
         }
     }
@@ -563,7 +508,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    use keyring::credential::CredentialApi;
+    use keyring_core::api::CredentialStoreApi;
     use zeroize::Zeroizing;
 
     use super::*;
@@ -624,16 +569,17 @@ mod tests {
     }
 
     impl KeyringBackend for MemoryBackend {
-        fn set_password(&self, entry: &BackendEntry, password: &str) -> keyring::Result<()> {
+        fn set_password(&self, entry: &BackendEntry, password: &str) -> keyring_core::Result<()> {
             self.seed_entry(entry, password);
             Ok(())
         }
 
-        fn get_password(&self, entry: &BackendEntry) -> keyring::Result<String> {
-            self.raw_entry_value(entry).ok_or(keyring::Error::NoEntry)
+        fn get_password(&self, entry: &BackendEntry) -> keyring_core::Result<String> {
+            self.raw_entry_value(entry)
+                .ok_or(keyring_core::Error::NoEntry)
         }
 
-        fn delete_password(&self, entry: &BackendEntry) -> keyring::Result<()> {
+        fn delete_password(&self, entry: &BackendEntry) -> keyring_core::Result<()> {
             match self
                 .entries
                 .lock()
@@ -641,7 +587,7 @@ mod tests {
                 .remove(&Self::entry_key(entry))
             {
                 Some(_) => Ok(()),
-                None => Err(keyring::Error::NoEntry),
+                None => Err(keyring_core::Error::NoEntry),
             }
         }
 
@@ -1079,10 +1025,15 @@ mod tests {
     #[test]
     fn keyring_encoding_errors_do_not_expose_secret_bytes() {
         let secret = b"must-not-appear".to_vec();
-        let error = map_error(keyring::Error::BadEncoding(secret.clone()));
-
-        assert!(!error.to_string().contains("must-not-appear"));
-        assert!(matches!(error, KeystoreError::Internal { .. }));
+        for error in [
+            keyring_core::Error::BadEncoding(secret.clone()),
+            keyring_core::Error::BadDataFormat(secret, "must-not-appear".into()),
+        ] {
+            let mapped = map_error(error);
+            assert!(!mapped.to_string().contains("must-not-appear"));
+            assert!(!format!("{mapped:?}").contains("must-not-appear"));
+            assert!(matches!(mapped, KeystoreError::Internal { .. }));
+        }
     }
 
     #[test]
@@ -1131,12 +1082,15 @@ mod tests {
     #[test]
     fn ambiguous_keyring_errors_are_sanitized_on_every_error_surface() {
         let secret = "ambiguous-mock-secret-must-not-appear";
-        let credential = keyring::mock::MockCredential::default();
+        let credential = keyring_core::mock::Store::new()
+            .expect("mock store")
+            .build("test", "account", None)
+            .expect("mock entry");
         credential
             .set_password(secret)
             .expect("seed mock credential");
 
-        let error = map_error(keyring::Error::Ambiguous(vec![Box::new(credential)]));
+        let error = map_error(keyring_core::Error::Ambiguous(vec![credential]));
         let display = error.to_string();
         let debug = format!("{error:?}");
         let json = serde_json::to_string(&error).expect("serialize keystore error");

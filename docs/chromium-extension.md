@@ -78,9 +78,11 @@ to a single HTTPS hostname, use **This site → Enable on this site** instead.
 Exact-host grants cover all ports on that hostname. Passkey handling requires
 an exact-host grant even when field suggestions are enabled globally.
 
-By default a login appears only on the host, scheme and port of its saved URL.
-For a login shared across sibling subdomains, edit the login in Zann, choose
-**Autofill matching → Domain including subdomains**, and save it.
+Use **Add website** in Zann to associate more sites with the same login.
+Each URL matches its own host, scheme and port by default. To include sibling
+subdomains, choose **Autofill matching → Domain including subdomains** on that
+row. Choose **Never fill** for a portal that redirects to your identity provider.
+[Website rules](autofill.md) apply to both suggestions and fill.
 
 Focus a visible username/password field: Zann places its
 key button at the field and opens matching accounts above/below it. Click a
@@ -197,10 +199,15 @@ erasure; the profile's client signing seed is itself authority for an approved
 pairing and must be revoked if the browser profile is compromised. Vault/master
 keys and raw payloads never enter this boundary. The extension uses Chrome’s `favicon` permission to read local site icons.
 Each authenticated matches page authorizes one icon exchange for its saved hosts.
-Chrome pixel data is sampled to 16×16 RGBA8. Missing icons leave any stored
-copy intact. Zann stores encrypted pixels under a vault-keyed host tag and
-projects the same icon to the desktop list and the extension. The exchange
-carries no remote image URLs or encoded image files.
+Chrome pixel data is sampled to 16×16 RGBA8. Zann keeps the first available
+icon per saved host and vault and projects it to the desktop list and the
+extension. A browser cache miss leaves the stored icon intact. The exchange
+carries fixed pixels and no network image URLs or encoded image files.
+
+For a server-backed vault, normal sync copies saved icons to the same account's
+other devices. Each member of a shared vault has their own icon collection.
+Existing cached icons are picked up on sync in batches, using the hosts of
+saved logins. Upgrade the server and both desktop clients to use replication.
 
 An idle native connection expires after five seconds. Inline search closes its
 channel after returning complete metadata and reconnects only for a new fill. A new explicit popup

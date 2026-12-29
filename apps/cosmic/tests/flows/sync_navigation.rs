@@ -102,7 +102,7 @@ fn details_refresh_is_local_and_escape_preserves_the_search() {
         "opening details did not admit network work"
     );
     let _ = state.nav_header();
-    state.update(vault::Message::EscapeClearQuery, &session);
+    state.update(vault::Message::Escape, &session);
     assert!(!state.sync_details_open());
     assert!(
         matches!(

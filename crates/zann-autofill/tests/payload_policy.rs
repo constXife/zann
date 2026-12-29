@@ -149,3 +149,119 @@ fn admission_requires_gesture_secure_same_origin_frame_and_match() {
         Err(FillDenied::InsecureTransport)
     );
 }
+
+#[test]
+fn explicit_origins_own_their_scope_and_only_the_best_host_is_reported() {
+    let mut p = payload();
+    p.fields.insert(
+        MATCH_RULES_KEY.into(),
+        MatchRules::RegistrableDomain.field(),
+    );
+    for (slot, url, rule) in [
+        (1, "https://jira.example.com/login", MatchRules::Exact),
+        (2, "https://git.example.com/", MatchRules::Never),
+        (3, "https://other.net/", MatchRules::Host),
+    ] {
+        let (key, rules) = website_keys(slot);
+        p.fields.insert(
+            key,
+            FieldValue {
+                kind: FieldKind::Url,
+                value: url.into(),
+                meta: None,
+            },
+        );
+        p.fields.insert(rules, rule.field());
+    }
+    let matcher = LoginMatcher::from_payload(&p).unwrap();
+    for (url, expected) in [
+        (
+            "https://jira.example.com/login",
+            Some((MatchQuality::Exact, "jira.example.com")),
+        ),
+        ("https://jira.example.com/other", None),
+        ("https://git.example.com/form", None),
+        (
+            "https://other.net/form",
+            Some((MatchQuality::Origin, "other.net")),
+        ),
+        ("https://other.net:8443/", None),
+        (
+            "https://docs.example.com/",
+            Some((MatchQuality::Domain, "example.com")),
+        ),
+    ] {
+        let frame = SiteUrl::parse(url).unwrap();
+        assert_eq!(matcher.best_match(&frame), expected);
+        assert_eq!(
+            authorize_fill(
+                &matcher,
+                &FillContext {
+                    top_level: &frame,
+                    frame: &frame,
+                    gesture: UserGesture::Explicit,
+                }
+            )
+            .is_ok(),
+            expected.is_some()
+        );
+    }
+}
+
+#[test]
+fn malformed_extra_sites_reject_the_entire_set_and_custom_links_never_grant_access() {
+    let mut p = payload();
+    let link = FieldValue {
+        kind: FieldKind::Url,
+        value: "https://example.net".into(),
+        meta: None,
+    };
+    p.fields.insert("support".into(), link.clone());
+    assert!(!LoginMatcher::from_payload(&p)
+        .unwrap()
+        .matches(&SiteUrl::parse(&link.value).unwrap()));
+    for slot in [1, 2, MAX_WEBSITES] {
+        let mut candidate = p.clone();
+        let (key, rules) = website_keys(slot);
+        candidate.fields.insert(key, link.clone());
+        assert!(LoginMatcher::from_payload(&candidate).is_err());
+        candidate.fields.insert(rules.clone(), field("{}"));
+        assert!(LoginMatcher::from_payload(&candidate).is_err());
+        candidate.fields.insert(rules, MatchRules::Host.field());
+        assert_eq!(LoginMatcher::from_payload(&candidate).is_ok(), slot == 1);
+    }
+}
+
+#[test]
+fn never_vetoes_same_origin_duplicates_and_regex_cannot_override_an_explicit_site() {
+    let mut p = payload();
+    p.fields.insert(
+        MATCH_RULES_KEY.into(),
+        MatchRules::Regex {
+            pattern: r"https://.*\.example\.net/.*".into(),
+        }
+        .field(),
+    );
+    for (slot, rule) in [(1, MatchRules::Host), (2, MatchRules::Never)] {
+        let (key, rules) = website_keys(slot);
+        p.fields.insert(
+            key,
+            FieldValue {
+                kind: FieldKind::Url,
+                value: "https://git.example.net:443".into(),
+                meta: None,
+            },
+        );
+        p.fields.insert(rules, rule.field());
+    }
+    let matcher = LoginMatcher::from_payload(&p).unwrap();
+    assert!(!matcher.matches(&SiteUrl::parse("https://git.example.net/login").unwrap()));
+    assert!(matcher.matches(&SiteUrl::parse("https://ci.example.net/login").unwrap()));
+    for key in ["autofill_url_02", "autofill_rules_1", "autofill_rules_+2"] {
+        let mut malformed = p.clone();
+        malformed
+            .fields
+            .insert(key.into(), MatchRules::Host.field());
+        assert!(LoginMatcher::from_payload(&malformed).is_err());
+    }
+}

@@ -47,12 +47,13 @@ pub struct State {
     /// Result of the last export, kept on screen so the path can be read off
     /// and the file found.
     exported: Option<BackupExportReport>,
+    import_open: bool,
+    import_format: ImportFormat,
     apple_selection: Option<AppleSelection>,
     apple_imported: Option<ApplePasswordsImportReport>,
     import_target_storage_id: String,
     refresh_vault_on_close: bool,
     snapshots: Vec<Snapshot>,
-    restore_target: String,
     /// The snapshot a restore has been asked for but not yet confirmed.
     /// Restoring throws away everything since it was taken, so it is never one
     /// click away from a list of dates.
@@ -89,6 +90,50 @@ pub struct StaleServer {
     pub confirming: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImportFormat {
+    #[default]
+    ApplePasswordsCsv,
+    PasskeyCxf,
+    PasskeyBitwarden,
+    PasskeyKeepassXc,
+    PasskeyKeepassXml,
+}
+
+impl ImportFormat {
+    pub(super) const ALL: [Self; 5] = [
+        Self::ApplePasswordsCsv,
+        Self::PasskeyCxf,
+        Self::PasskeyBitwarden,
+        Self::PasskeyKeepassXc,
+        Self::PasskeyKeepassXml,
+    ];
+
+    pub(super) fn index(self) -> usize {
+        match self {
+            Self::ApplePasswordsCsv => 0,
+            Self::PasskeyCxf => 1,
+            Self::PasskeyBitwarden => 2,
+            Self::PasskeyKeepassXc => 3,
+            Self::PasskeyKeepassXml => 4,
+        }
+    }
+
+    pub(super) fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    pub(super) fn passkey_format_index(self) -> Option<usize> {
+        match self {
+            Self::ApplePasswordsCsv => None,
+            Self::PasskeyCxf => Some(0),
+            Self::PasskeyBitwarden => Some(1),
+            Self::PasskeyKeepassXc => Some(2),
+            Self::PasskeyKeepassXml => Some(3),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AppleSelection {
     path: String,
@@ -116,8 +161,13 @@ pub enum Message {
     UseKeystore,
     Forget,
     Export,
+    ExportPasskeys,
     ExportStepUp(export::Message),
     EncryptedBackup(encrypted_backup::Message),
+    OpenImport,
+    CloseImport,
+    SelectImportFormat(usize),
+    SelectImportStorage(usize),
     Passkey(passkey::Message),
     ChooseApplePasswords,
     ApplePrepared(Result<Option<AppleSelection>, String>),
@@ -195,12 +245,13 @@ impl State {
             busy: false,
             error: None,
             exported: None,
+            import_open: false,
+            import_format: ImportFormat::default(),
             apple_selection: None,
             apple_imported: None,
             import_target_storage_id: String::new(),
             refresh_vault_on_close: false,
             snapshots: Vec::new(),
-            restore_target: String::new(),
             confirming: None,
             verified: None,
             stale_server: None,
@@ -223,6 +274,7 @@ impl State {
     pub fn load(session: &Session) -> Task<Message> {
         let facade = session.facade();
         let snapshots = session.facade();
+        let passkeys = session.facade();
         Task::batch([
             browser::load(session.browser_control(), None),
             cosmic::task::future(async move {
@@ -240,7 +292,22 @@ impl State {
             cosmic::task::future(async move {
                 Message::Snapshots(off_thread(move || local::snapshots(&snapshots)).await)
             }),
+            cosmic::task::future(async move {
+                Message::Passkey(passkey::Message::Targets(
+                    0,
+                    off_thread(move || passkeys.passkey_targets().map_err(|e| e.to_string())).await,
+                ))
+            }),
         ])
+    }
+
+    fn cancel_backup_flows(&mut self) {
+        self.export.cancel();
+        self.encrypted_backup.cancel();
+        self.passkeys.cancel();
+        self.import_open = false;
+        self.apple_selection = None;
+        self.confirming = None;
     }
 
     pub fn preferences_changed(&mut self, preferences: DevicePreferences) {
@@ -261,24 +328,77 @@ impl State {
                 )
             }
             Message::EncryptedBackup(message) => {
+                if matches!(
+                    message,
+                    encrypted_backup::Message::Export | encrypted_backup::Message::Restore
+                ) {
+                    self.export.cancel();
+                    self.passkeys.cancel();
+                    self.import_open = false;
+                    self.apple_selection = None;
+                    self.confirming = None;
+                }
+                if matches!(
+                    &message,
+                    encrypted_backup::Message::Finished(
+                        _,
+                        _,
+                        Ok(encrypted_backup::Effect::Imported(_))
+                    )
+                ) {
+                    self.refresh_vault_on_close = true;
+                }
                 return Outcome::Task(
                     self.encrypted_backup
                         .update(message, session)
                         .map(Message::EncryptedBackup),
-                )
+                );
             }
-            Message::Passkey(passkey::Message::Export) => {
-                if let Some(target) = self.passkeys.target() {
+            Message::OpenImport => {
+                if !self.busy {
+                    self.cancel_backup_flows();
+                    self.import_open = true;
+                    self.apple_imported = None;
+                    self.passkeys.clear_report();
+                    if let Some(index) = self.import_format.passkey_format_index() {
+                        self.passkeys.set_format(index);
+                    }
                     return Outcome::Task(
-                        self.export
-                            .open_cxf(session, target)
-                            .map(Message::ExportStepUp),
+                        self.passkeys.ensure_targets(session).map(Message::Passkey),
                     );
+                }
+            }
+            Message::CloseImport => {
+                if !self.busy && !self.passkeys.is_busy() {
+                    self.passkeys.cancel();
+                    self.import_open = false;
+                    self.apple_selection = None;
+                }
+            }
+            Message::SelectImportFormat(index) => {
+                if !self.busy && !self.passkeys.is_busy() {
+                    self.import_format = ImportFormat::from_index(index);
+                    self.apple_selection = None;
+                    self.passkeys.cancel();
+                    if let Some(pk_index) = self.import_format.passkey_format_index() {
+                        self.passkeys.set_format(pk_index);
+                        return Outcome::Task(
+                            self.passkeys.ensure_targets(session).map(Message::Passkey),
+                        );
+                    }
+                }
+            }
+            Message::SelectImportStorage(index) => {
+                if !self.busy {
+                    if let Some(storage) = self.storages.get(index) {
+                        self.import_target_storage_id = storage.id.clone();
+                    }
                 }
             }
             Message::Passkey(message) => {
                 if matches!(&message, passkey::Message::Imported(_, Ok(_))) {
                     self.refresh_vault_on_close = true;
+                    self.import_open = false;
                 }
                 return Outcome::Task(self.passkeys.update(message, session).map(Message::Passkey));
             }
@@ -288,10 +408,13 @@ impl State {
                 if self.busy {
                     return Outcome::None;
                 }
-                self.export.cancel();
-                self.encrypted_backup.cancel();
-                self.passkeys.cancel();
+                self.cancel_backup_flows();
                 self.section = section;
+                if section == SettingsSection::Backups {
+                    return Outcome::Task(
+                        self.passkeys.ensure_targets(session).map(Message::Passkey),
+                    );
+                }
             }
             Message::Set(change) => return Outcome::Changed(change),
             Message::Loaded(Ok(loaded)) => {
@@ -381,8 +504,21 @@ impl State {
             }
             Message::Export => {
                 if !self.busy {
+                    self.cancel_backup_flows();
                     return Outcome::Task(
                         self.export.open(session, None).map(Message::ExportStepUp),
+                    );
+                }
+            }
+            Message::ExportPasskeys => {
+                if !self.busy && !self.passkeys.targets().is_empty() {
+                    self.cancel_backup_flows();
+                    let targets = self.passkeys.targets().to_vec();
+                    let selected = self.passkeys.selected_target_index();
+                    return Outcome::Task(
+                        self.export
+                            .open_cxf(session, targets, selected)
+                            .map(Message::ExportStepUp),
                     );
                 }
             }
@@ -476,6 +612,7 @@ impl State {
                 self.busy = false;
                 self.apple_selection = None;
                 self.apple_imported = Some(report);
+                self.import_open = false;
                 self.refresh_vault_on_close = true;
                 let target_is_remote = self.storages.iter().any(|storage| {
                     storage.id == self.import_target_storage_id && storage.kind == "remote"
@@ -511,7 +648,6 @@ impl State {
 
             Message::Snapshots(Ok(snapshots)) => {
                 self.busy = false;
-                self.restore_target = session.facade().snapshot_restore_target();
                 self.snapshots = snapshots;
             }
 
@@ -524,6 +660,7 @@ impl State {
                 if self.busy {
                     return Outcome::None;
                 }
+                self.cancel_backup_flows();
                 self.error = None;
                 self.confirming = Some(*snapshot);
             }
@@ -724,9 +861,7 @@ impl State {
             Message::AddServer => return Outcome::AddServer,
             Message::Open(target) => return Outcome::Open(target),
             Message::Close => {
-                self.export.cancel();
-                self.encrypted_backup.cancel();
-                self.passkeys.cancel();
+                self.cancel_backup_flows();
                 if !self.refresh_vault_on_close {
                     return Outcome::Close { page: None };
                 }
@@ -757,13 +892,51 @@ impl State {
 
 mod account_access;
 mod accounts;
+mod backups_view;
 mod browser;
 mod device_unlock;
+mod encrypted_backup;
+mod export;
+mod passkey;
 mod password;
 mod view;
 
-mod export;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-mod encrypted_backup;
+    #[test]
+    fn import_format_roundtrip_and_passkey_mapping() {
+        for (idx, fmt) in ImportFormat::ALL.iter().enumerate() {
+            assert_eq!(fmt.index(), idx);
+            assert_eq!(ImportFormat::from_index(idx), *fmt);
+        }
+        assert_eq!(ImportFormat::ApplePasswordsCsv.passkey_format_index(), None);
+        assert_eq!(ImportFormat::PasskeyCxf.passkey_format_index(), Some(0));
+        assert_eq!(
+            ImportFormat::PasskeyKeepassXml.passkey_format_index(),
+            Some(3)
+        );
+    }
 
-mod passkey;
+    #[test]
+    fn cancel_backup_flows_resets_all_inline_states() {
+        let mut state = State::new(
+            DevicePreferences::default(),
+            false,
+            PathBuf::from("/tmp/zann-test"),
+        );
+        state.import_open = true;
+        state.confirming = Some(Snapshot {
+            path: "/tmp/snap.db".into(),
+            created_at: "2026-12-12".into(),
+            size_bytes: 1024,
+        });
+
+        state.cancel_backup_flows();
+
+        assert!(!state.import_open);
+        assert!(state.confirming.is_none());
+        assert!(!state.export.is_export_open());
+    }
+}

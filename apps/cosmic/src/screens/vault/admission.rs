@@ -15,6 +15,21 @@ impl State {
                 .and_then(zann_ui_core::category)
                 .is_some_and(|category| category.is_trash())
     }
+    pub fn can_save(&self) -> bool {
+        self.editor.as_ref().is_some_and(editor::State::can_submit)
+    }
+
+    pub fn can_copy_field(&self, target: detail::CopyTarget) -> bool {
+        self.can_focus_search()
+            && !self.searching
+            && self.results.cursor.is_none()
+            && self.detail_ready()
+            && self
+                .detail
+                .as_ref()
+                .is_some_and(|card| card.has_target(target))
+    }
+
     pub fn can_edit(&self) -> bool {
         self.can_focus_search() && !self.busy && !self.searching && self.detail_ready()
     }

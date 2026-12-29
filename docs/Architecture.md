@@ -213,7 +213,7 @@ response from an older operation cannot mutate current state.
 ### Domain, protocol and presentation
 
 `zann-autofill` owns canonical website origins, PSL registrable domains,
-per-login match rules and fill admission (#198). It is headless and depends
+per-website login rules, match precedence and fill admission (#198). It is headless and depends
 only on `zann-core` internally. `zann-ui-core` consumes its typed editor policy;
 future browser/native adapters must use the same matching owner. Its vendored
 ICANN + PRIVATE PSL and equivalent-domain data are build-time digest-pinned,
@@ -262,6 +262,11 @@ as native editing. See [the extension build and threat contract](chromium-extens
 
 `zann-core` contains domain models, invariants, policies and ports. It does not
 know about reqwest, Tauri, libcosmic, Clap, database rows or OS paths.
+
+`zann-yaml` owns the YAML decoding rules and redacted diagnostics shared by
+the server and runtime delivery. Its only direct dependencies
+are Serde and the deserializer in `serde-saphyr`. This keeps the standalone
+`zann-client/delivery` feature independent of domain and crypto crates.
 
 `zann-protocol` contains versioned, serde-compatible wire contracts shared by
 server and client transport. It contains no HTTP client, persistence, runtime or
