@@ -1,20 +1,7 @@
 //! One-shot kernel notifications, independent per reader. No background poll,
 //! timestamps, SQLite file parsing or application-specific writer hooks.
 use super::*;
-use sqlx_core::{connection::Connection, pool::PoolConnection};
 use std::io;
-
-// SQLx awaits the SQLite handle after BEGIN IMMEDIATE succeeds and before
-// returning a Transaction. Cancelling the worker in that gap leaves no RAII
-// transaction to roll back. Never recycle a connection with that reservation.
-struct WatchConnection(PoolConnection<Sqlite>);
-impl Drop for WatchConnection {
-    fn drop(&mut self) {
-        if self.0.is_in_transaction() {
-            self.0.close_on_drop();
-        }
-    }
-}
 
 /// A notification means "recheck the transactional journal", never "committed".
 /// Discard this watch after any event or error, including queue overflow.
@@ -24,15 +11,12 @@ impl SqliteChangeWatch {
     pub async fn arm(db: &ExistingSqliteDatabase) -> Result<Self, sqlx_core::Error> {
         verify_file_identity(&db.location, &db.file_identity)?;
         let watch = platform::Watch::new(db)?;
-        // A WAL write can signal before COMMIT. Wait out any such writer,
-        // then release the reservation before reading or decrypting a page.
-        // Subsequent writes are covered by the newly armed watch.
-        let mut connection = WatchConnection(db.pool.acquire().await?);
-        connection
-            .0
-            .begin_with("BEGIN IMMEDIATE")
-            .await?
-            .rollback()
+        // A WAL write can signal before COMMIT. This zero-row write waits
+        // for the current writer without changing the journal. SQLite takes
+        // and releases the reservation in one autocommit statement, even
+        // if the async task is suspended or cancelled during execution.
+        sqlx_core::query::query("UPDATE main.browser_login_changes SET item_id = item_id WHERE 0")
+            .execute(&db.pool)
             .await?;
         verify_file_identity(&db.location, &db.file_identity)?;
         Ok(Self(watch))
@@ -187,27 +171,3 @@ mod platform {
 #[cfg(windows)]
 #[path = "sqlite_watch/windows.rs"]
 mod platform;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sqlx_core::transaction::TransactionManager;
-
-    #[tokio::test]
-    async fn interrupted_watch_reservation_cannot_reenter_pool() -> Result<(), sqlx_core::Error> {
-        let dir = tempfile::tempdir()?;
-        let pool = connect_sqlite_path_with_max(&dir.path().join("watch.sqlite"), 1).await?;
-        {
-            let mut connection = WatchConnection(pool.acquire().await?);
-            // Reproduce the state after BEGIN, before a Transaction owns it.
-            sqlx_sqlite::SqliteTransactionManager::begin(
-                &mut connection.0,
-                Some("BEGIN IMMEDIATE".into()),
-            )
-            .await?;
-            assert!(connection.0.is_in_transaction());
-        }
-        pool.begin_with("BEGIN IMMEDIATE").await?.rollback().await?;
-        Ok(())
-    }
-}

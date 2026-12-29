@@ -120,6 +120,16 @@ async fn a_new_watch_waits_for_an_existing_writer_and_observes_following_commits
         .await
         .is_err());
     tx.commit().await.expect("publish");
+    // Leave the watch future unpolled while its SQLite worker finishes.
+    // A foreground edit must not need the async watcher to run again.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::timeout(Duration::from_secs(1), writer.begin_with("BEGIN IMMEDIATE"))
+        .await
+        .expect("a suspended watch must not hold the writer reservation")
+        .expect("foreground writer")
+        .rollback()
+        .await
+        .expect("release foreground writer");
     let watch = arm.await.expect("arm after commit");
     let value: String = query_scalar("SELECT value FROM metadata WHERE key='watch'")
         .fetch_one(reader.pool())
