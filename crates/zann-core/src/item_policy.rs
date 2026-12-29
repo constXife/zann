@@ -1,8 +1,5 @@
 //! Domain restrictions shared by storage, ceremonies and presentation.
-use crate::{
-    FieldKind, SecurityProfileRegistry, ServiceError, ServiceResult, VaultEncryptionType, VaultKind,
-};
-use std::sync::OnceLock;
+use crate::{FieldKind, ServiceError, ServiceResult, VaultEncryptionType, VaultKind};
 
 pub const PASSKEY_TYPE_ID: &str = "passkey";
 pub const PASSKEY_ALGORITHM: i32 = -7;
@@ -41,17 +38,23 @@ pub fn ceremony_field_visible(type_id: &str, key: &str) -> bool {
     if !ceremony_managed(type_id) {
         return true;
     }
-    static PROFILES: OnceLock<SecurityProfileRegistry> = OnceLock::new();
-    let profiles = PROFILES.get_or_init(|| {
-        SecurityProfileRegistry::from_yaml(include_str!("../../../schemas/security_profiles.yaml"))
-            .expect("embedded security profiles must validate")
-    });
-    profiles.profile(type_id).is_some_and(|profile| {
-        profile
-            .exposable_public_attrs
-            .iter()
-            .any(|name| name == key)
-    })
+    crate::item_types()
+        .field(type_id, key)
+        .is_some_and(|field| field.exposable)
+}
+
+/// One visibility rule for presentation, draft editing and local search.
+pub fn field_masked(type_id: &str, key: &str, field: &crate::FieldValue) -> bool {
+    field
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.masked)
+        .unwrap_or_else(|| {
+            matches!(field.kind, FieldKind::Password | FieldKind::Otp)
+                || crate::item_types()
+                    .field(type_id, key)
+                    .is_some_and(crate::ItemFieldDefinition::effective_masked)
+        })
 }
 
 /// Label used by the native reading view, including its one-time-code projection.
@@ -60,7 +63,11 @@ pub fn field_label_key<'a>(type_id: &str, kind: FieldKind, key: &'a str) -> Opti
         ("login", Some(WebsiteField::Rules(_) | WebsiteField::Invalid)) => None,
         ("login", Some(WebsiteField::Url(_))) if kind == FieldKind::Url => Some("url"),
         _ if kind == FieldKind::Otp => Some("otp"),
-        _ => Some(key),
+        _ => Some(
+            crate::item_types()
+                .field(type_id, key)
+                .map_or(key, crate::ItemFieldDefinition::detail_label_key),
+        ),
     }
 }
 

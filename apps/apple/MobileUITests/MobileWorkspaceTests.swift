@@ -20,7 +20,9 @@ final class MobileWorkspaceTests: XCTestCase {
         let reveal = app.buttons["detail.reveal.password"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(reveal.frame.height, 44)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "detail.totp.")).firstMatch.exists)
+        let code = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "detail.totp.")).firstMatch
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
         capture(app, "detail-portrait-masked")
         // The fixture holds copy feedback until a reset, so the accessible
         // value cannot expire before this check on a slow simulator.
@@ -49,9 +51,11 @@ final class MobileWorkspaceTests: XCTestCase {
         let name = app.textFields["editor.title"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
-        name.typeText(" edited")
-        let changedTitle = name.value as? String
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        name.typeText(" edited")
+        expectation(for: NSPredicate(format: "value CONTAINS %@", " edited"), evaluatedWith: name)
+        waitForExpectations(timeout: 5)
+        let changedTitle = try XCTUnwrap(name.value as? String)
         capture(app, "editor-keyboard-landscape")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -59,7 +63,7 @@ final class MobileWorkspaceTests: XCTestCase {
         capture(app, "editor-keyboard-portrait-draft")
         app.buttons["editor.save"].tap()
         XCTAssertTrue(app.buttons["workspace.edit"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[try XCTUnwrap(changedTitle)].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[changedTitle].firstMatch.waitForExistence(timeout: 5))
         capture(app, "detail-saved")
     }
 
@@ -82,6 +86,55 @@ final class MobileWorkspaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(app.staticTexts["Language"].firstMatch.frame.height, 44)
         capture(app, "settings-accessibility-text")
         try app.performAccessibilityAudit(for: [.elementDetection, .hitRegion])
+    }
+
+    func testSavingAnUnnamedCardExplainsWhatIsMissingWithoutScrolling() {
+        let app = launchFixture()
+        app.buttons["workspace.create"].tap()
+        app.buttons["create.type.card"].tap()
+        XCTAssertTrue(app.buttons["editor.scanCard"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        app.buttons["editor.save"].tap()
+        let error = app.staticTexts["editor.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertTrue(fullyVisible(error, in: app))
+        capture(app, "card-name-required")
+        app.swipeDown()
+        let name = app.textFields["editor.title"]
+        name.tap()
+        name.typeText("Travel card")
+        app.buttons["editor.save"].tap()
+        XCTAssertTrue(app.staticTexts["Travel card"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testRevealedCardNumberIsGroupedWhileTypingAndEditing() {
+        let app = launchFixture()
+        app.buttons["workspace.create"].tap()
+        app.buttons["create.type.card"].tap()
+        XCTAssertTrue(app.buttons["editor.reveal.number"].waitForExistence(timeout: 5))
+        app.buttons["editor.reveal.number"].tap()
+        let number = app.textFields["editor.value.number"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        number.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(number.waitForExistence(timeout: 5), "showing the keyboard must not re-mask")
+        number.typeText("42424242424242429")
+        expectation(for: NSPredicate(format: "value == %@", "4242 4242 4242 4242 9"), evaluatedWith: number)
+        waitForExpectations(timeout: 5)
+        number.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
+        XCTAssertEqual(app.images["cardNetwork"].label, "Visa")
+        capture(app, "card-number-grouped")
+        let name = app.textFields["editor.title"]
+        name.tap()
+        name.typeText("Travel card")
+        app.buttons["editor.save"].tap()
+
+        XCTAssertTrue(app.buttons["workspace.edit"].waitForExistence(timeout: 5))
+        app.buttons["workspace.edit"].tap()
+        app.buttons["editor.reveal.number"].tap()
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        XCTAssertEqual(number.value as? String, "4242 4242 4242 4242")
     }
 
     func testListScrollPositionSurvivesPortraitLandscapeChange() {

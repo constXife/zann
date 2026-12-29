@@ -63,6 +63,7 @@ pub struct ItemDetailFieldFfi {
     pub value: String,
     pub masked: bool,
     pub multiline: bool,
+    pub format: crate::FieldFormatFfi,
     pub totp: Option<TotpParamsFfi>,
     pub website_url: Option<String>,
 }
@@ -81,6 +82,7 @@ impl From<ItemDetailField> for ItemDetailFieldFfi {
             value: field.value,
             masked: field.masked,
             multiline: field.multiline,
+            format: field.format.into(),
             totp: field.totp.map(Into::into),
             website_url: field.website_url,
         }

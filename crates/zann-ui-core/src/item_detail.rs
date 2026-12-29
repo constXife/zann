@@ -5,12 +5,7 @@ use std::fmt;
 
 use zann_core::secrets::{EncryptedPayload, FieldKind, PayloadError};
 
-use crate::TotpParams;
-use zann_autofill::{website_field, WebsiteField};
-
-const FIELD_ORDER: &[&str] = &[
-    "username", "email", "password", "otp", "totp", "url", "key", "value", "notes",
-];
+use crate::{FieldFormat, TotpParams};
 
 /// What every client shows in place of a masked value. A fixed width gives
 /// away nothing about the secret's length and fits the narrowest column.
@@ -28,6 +23,7 @@ pub struct ItemDetailField {
     pub value: String,
     pub masked: bool,
     pub multiline: bool,
+    pub format: FieldFormat,
     pub totp: Option<TotpParams>,
     /// An explicitly typed, unmasked HTTP(S) website without embedded credentials.
     /// Opening it is a separate, user-invoked platform action.
@@ -72,6 +68,8 @@ pub fn project_history_payload(
 /// Consumes a decrypted payload, transferring field values to presentation.
 /// No serialization or duplicate full payload is needed by native clients.
 pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailField> {
+    let registry = zann_core::item_types();
+    let type_id = payload.type_id.as_str();
     let mut fields: Vec<_> = std::mem::take(&mut payload.fields)
         .into_iter()
         .filter(|(key, _)| zann_core::item_policy::ceremony_field_visible(&payload.type_id, key))
@@ -80,15 +78,14 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
                 zann_core::item_policy::field_label_key(&payload.type_id, field.kind, &key)?;
             let meta = field.meta.as_ref();
             let is_otp = matches!(field.kind, FieldKind::Otp);
-            let masked = meta
-                .and_then(|meta| meta.masked)
-                .unwrap_or(matches!(field.kind, FieldKind::Password) || is_otp);
+            let masked = zann_core::item_policy::field_masked(type_id, &key, &field);
             let totp = is_otp.then(|| totp_params(&field.value, &payload));
             let website_url = if field.kind == FieldKind::Url && !masked {
                 website_url(&field.value)
             } else {
                 None
             };
+            let format = crate::field_format::format_for(type_id, &key, field.kind);
             Some(ItemDetailField {
                 label_key: label.to_owned(),
                 key,
@@ -97,13 +94,14 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
                 multiline: meta
                     .and_then(|meta| meta.multiline)
                     .unwrap_or(matches!(field.kind, FieldKind::Note)),
+                format,
                 totp,
                 website_url,
             })
         })
         .collect();
 
-    fields.sort_by(|left, right| compare_field_keys(&left.key, &right.key));
+    fields.sort_by(|left, right| registry.compare_field_keys(type_id, &left.key, &right.key));
     fields
 }
 
@@ -163,21 +161,8 @@ pub fn payload_totp_params(payload: &EncryptedPayload, key: &str) -> Option<Totp
     (field.kind == FieldKind::Otp).then(|| totp_params(&field.value, payload))
 }
 
-pub(crate) fn compare_field_keys(left: &str, right: &str) -> std::cmp::Ordering {
-    let rank = |key: &str| {
-        let (key, index) = match website_field(key) {
-            Some(WebsiteField::Url(index)) => ("url", index),
-            _ => (key, 0),
-        };
-        (
-            FIELD_ORDER
-                .iter()
-                .position(|known| *known == key)
-                .unwrap_or(FIELD_ORDER.len()),
-            index,
-        )
-    };
-    rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
+pub(crate) fn compare_field_keys(type_id: &str, left: &str, right: &str) -> std::cmp::Ordering {
+    zann_core::item_types().compare_field_keys(type_id, left, right)
 }
 
 /// Project the type from the validated payload, including for historical items.

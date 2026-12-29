@@ -39,7 +39,7 @@ does not authorize another temporary implementation.
 | Passkey eligibility | `zann-core::item_policy` | local persistence, server-readable payload admission, headless registration and presentation | personal scope + client encryption, ceremony-managed item type | shared passkey writes or shell-local eligibility rules |
 | Syncable passkey ceremonies (#200, ADR 0006) | `zann-passkey` | future browser/OS provider adapters (#293/#294), backup exchange (#292) | bounded typed requests, `none` attestation, COSE EC2, immutable assertions, zero counter and BE/BS; RP admission via `zann-autofill::RpId` | storage/runtime/UI IO, mutable assertion payloads, page-supplied origin/presence authority |
 | Passkey portability (#292) | `zann-passkey::exchange` (CXF/Bitwarden/KeePassXC codecs); `zann-client::passkey_exchange` (regular-file admission/conversion); `zann-client-sqlite::local_vault::passkey` (explicit local targets) | COSMIC, Apple via FFI, offline CLI | bounded duplicate-free JSON/XML, zeroizing protected metadata, PKCS#8/explicit COSE, fresh step-up for native plaintext export, one SQLite creation transaction | shell parsers, shared-vault passkeys, secret-bearing DTOs, signature counters, historical/revoked XML credentials |
-| YAML decoding and redacted diagnostics | `zann-yaml` | security profiles, server settings and policies, `zann-client::delivery` | callers own file access, schema and validation | duplicate or merged keys, multiple documents, raw parser messages in logs |
+| YAML decoding and redacted diagnostics | `zann-yaml` | server settings and policies, `zann-client::delivery` | callers own file access, schema and validation | duplicate or merged keys, multiple documents, raw parser messages in logs |
 | Duplicate-free JSON budgets | `zann-core::bounded_json` | Config v2, passkey exchange | explicit node/member limits; caller owns byte bounds | duplicate config/parser implementations |
 | Private streaming output | `zann-client::private_output` | native authorized backup/CXF, offline file conversion | fresh 0600 sibling, seal/fsync, atomic rename; native caller owns final authorization lease | stdout private keys, shell serializers, plaintext archive staging |
 | Local atomic item batches | `zann-db::services::PreparedItemBatch` | ordinary creation, native external exchange | bounded type-indexed reads, one item/history/pending writer, awaited commit | parallel import CRUD implementation, partial imports |
@@ -159,8 +159,9 @@ typed, unmasked HTTP(S) URLs without embedded credentials. Browser launch is a
 separate user-invoked shell action; it never replaces copying the field value.
 
 `zann-ui-core::item_editor` owns typed draft decoding, validation and payload
-construction. COSMIC and Apple/FFI consume `schemas/item_fields.json` as the one
-field-template catalogue; widget input/reveal state remains shell-owned.
+construction. The `zann-core::ItemTypeRegistry` in `schemas/item_types.json` owns field
+templates, ordering and security profiles. COSMIC and Apple/FFI consume the
+shared projections from `zann-ui-core`. Widget input and reveal state stay in each shell.
 Window/tray execution stays in each shell, with the shared close-to-tray
 default defined by `zann-ui-core::settings`.
 

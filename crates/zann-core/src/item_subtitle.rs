@@ -54,37 +54,23 @@ impl Drop for ItemSubtitle {
 
 impl ZeroizeOnDrop for ItemSubtitle {}
 
-/// The payload fields an item type is told apart by, first match wins.
-/// Types whose identifying content is secret or long text have none. Every
-/// key must be one of the type's `exposable_public_attrs` in
-/// `schemas/security_profiles.yaml`, which a test checks.
-const SUBTITLE_KEYS: &[(&str, &[&str])] = &[
-    ("passkey", &["user_name", "rp_id"]),
-    ("login", &["username", "url"]),
-    ("api", &["url"]),
-    ("identity", &["email"]),
-    ("card", &["cardholder"]),
-    ("ssh_key", &["username"]),
-    ("database", &["host", "user"]),
-    ("server_credentials", &["host", "username"]),
-    ("cloud_iam", &["role", "region"]),
-    ("file_secret", &["filename"]),
-];
-
-fn subtitle_keys(type_id: &str) -> &'static [&'static str] {
-    SUBTITLE_KEYS
-        .iter()
-        .find(|(id, _)| *id == type_id)
-        .map_or(&[], |(_, keys)| keys)
-}
-
 /// The subtitle of an item of `type_id`, or `None` when none of its
 /// identifying fields holds a value that may show.
+///
+/// A field qualifies only when the canonical registry marks it `exposable`
+/// AND the payload field itself is a non-masked `Text` or `Url`.
 #[must_use]
 pub fn item_subtitle(type_id: &str, payload: &EncryptedPayload) -> Option<ItemSubtitle> {
-    subtitle_keys(type_id)
+    let definition = crate::item_types().get(type_id)?;
+    definition
+        .subtitle
         .iter()
-        .filter_map(|key| payload.fields.get(*key))
+        .filter(|key| {
+            definition
+                .field(key)
+                .is_some_and(|field_def| field_def.exposable)
+        })
+        .filter_map(|key| payload.fields.get(key.as_str()))
         .find_map(shown_value)
         .map(ItemSubtitle)
 }
@@ -256,16 +242,26 @@ mod tests {
     }
 
     #[test]
+    fn a_card_shows_its_bank_then_its_cardholder() {
+        let card = [
+            ("bank", FieldKind::Text, "Acme Bank"),
+            ("cardholder", FieldKind::Text, "Alice"),
+            ("number", FieldKind::Password, "4242424242424242"),
+        ];
+        assert_eq!(subtitle("card", &card).as_deref(), Some("Acme Bank"));
+        assert_eq!(subtitle("card", &card[1..]).as_deref(), Some("Alice"));
+        assert_eq!(subtitle("card", &card[2..]), None);
+    }
+
+    #[test]
     fn subtitle_fields_are_exposable_by_the_security_profiles() {
-        let profiles = crate::SecurityProfileRegistry::from_yaml(include_str!(
-            "../../../schemas/security_profiles.yaml"
-        ))
-        .expect("security profiles parse");
-        for (type_id, keys) in SUBTITLE_KEYS {
+        let registry = crate::item_types();
+        let profiles = registry.security_profiles();
+        for (type_id, definition) in registry.types() {
             let profile = profiles
                 .profile(type_id)
-                .unwrap_or_else(|| panic!("{type_id} has subtitle fields but no security profile"));
-            for key in *keys {
+                .unwrap_or_else(|| panic!("{type_id} has no derived security profile"));
+            for key in &definition.subtitle {
                 assert!(
                     profile
                         .exposable_public_attrs

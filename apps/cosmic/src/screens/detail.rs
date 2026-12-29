@@ -6,6 +6,9 @@ use crate::brand;
 use cosmic::iced::{Alignment, Length};
 use cosmic::{theme, widget, Element};
 use zann_client::app::local::ItemDetail;
+use zann_ui_core::field_format::{
+    copy_value, format_for_display, validate_field, FieldFormat, FieldWarning,
+};
 use zann_ui_core::{generate_totp, project_item_fields, TotpParams, MASKED_VALUE};
 
 use crate::i18n::{field_label, seconds_label, t};
@@ -23,6 +26,7 @@ pub struct Field {
     pub value: String,
     pub masked: bool,
     pub multiline: bool,
+    pub format: FieldFormat,
     pub revealed: bool,
     /// Set for `otp` fields: the parameters the code is generated from.
     pub totp: Option<TotpParams>,
@@ -107,6 +111,7 @@ impl Detail {
                 value: field.value,
                 masked: field.masked,
                 multiline: field.multiline,
+                format: field.format,
                 totp: field.totp,
                 revealed: false,
             })
@@ -185,6 +190,13 @@ impl Detail {
         if self.fields.is_empty() {
             column = column.push(widget::text::body(t("items.noFields")));
         }
+
+        let today = jiff::Zoned::now();
+        let now_year_month = (
+            i32::from(today.year()),
+            u32::try_from(today.month()).expect("positive calendar month"),
+        );
+
         // Preserve the shared field order, with a separate panel for each live code.
         for (index, field) in self.fields.iter().enumerate() {
             let copied = self.copied_field == Some(index);
@@ -206,7 +218,7 @@ impl Detail {
             if grouped {
                 group = group.push(widget::divider::horizontal::default());
             }
-            group = group.push(field_view(index, field, active, copied));
+            group = group.push(field_view(index, field, active, copied, now_year_month));
             grouped = true;
         }
         if grouped {
@@ -272,12 +284,18 @@ impl Field {
         if self.masked && !self.revealed {
             MASKED_VALUE.to_string()
         } else {
-            self.value.clone()
+            format_for_display(self.format, &self.value).into_owned()
         }
     }
 }
 
-fn field_view(index: usize, field: &Field, active: bool, copied: bool) -> Element<'_, Message> {
+fn field_view(
+    index: usize,
+    field: &Field,
+    active: bool,
+    copied: bool,
+    now_year_month: (i32, u32),
+) -> Element<'_, Message> {
     let shown = if !active && field.masked {
         MASKED_VALUE.to_string()
     } else {
@@ -288,11 +306,19 @@ fn field_view(index: usize, field: &Field, active: bool, copied: bool) -> Elemen
     } else {
         widget::text::body(shown)
     };
-    let rows = widget::column::with_capacity(2)
+    let mut rows = widget::column::with_capacity(3)
         .push(widget::text::caption(field.label.clone()).class(brand::muted()))
         .push(value)
         .width(Length::Fill)
         .spacing(3);
+    if field.format == FieldFormat::CardExpiry
+        && validate_field(field.format, &field.value, now_year_month)
+            == Some(FieldWarning::CardExpiryExpired)
+    {
+        rows = rows.push(widget::text::caption(t(
+            FieldWarning::CardExpiryExpired.translation_key()
+        )));
+    }
     let content = widget::row::with_capacity(2)
         .push(rows)
         .push(copy_icon(copied))
@@ -304,7 +330,7 @@ fn field_view(index: usize, field: &Field, active: bool, copied: bool) -> Elemen
         .width(Length::Fill)
         .on_press_maybe(active.then(|| Message::Copy {
             index,
-            value: field.value.clone(),
+            value: copy_value(field.format, &field.value).into_owned(),
         }));
     let mut controls = widget::row::with_capacity(2)
         .push(copy)

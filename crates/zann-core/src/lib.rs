@@ -11,7 +11,12 @@ pub mod constants;
 pub mod item_metadata;
 pub mod item_policy;
 pub mod item_subtitle;
+pub mod item_types;
 pub use item_metadata::ItemMetadata;
+pub use item_types::{
+    item_types, FieldFormat, FieldSection, ItemFieldDefinition, ItemTypeDefinition,
+    ItemTypeRegistry, SchemaFieldKind,
+};
 pub mod models;
 pub mod security_profile;
 pub mod services;

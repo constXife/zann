@@ -233,7 +233,7 @@ VoiceOver/device pass remain acceptance work when no local iOS runtime exists.
 - Local history snapshots are labelled as saved on this device, never as an active
   synchronization. An open history list refreshes metadata after successful sync
   while preserving the selected preview and its masking state.
-- Field templates come from `schemas/item_fields.json`. Draft validation and
+- Field templates come from `schemas/item_types.json`. Draft validation and
   payload construction for Rust clients belong to `zann-ui-core::item_editor`.
 - Duplicate or invalid field keys prevent submission. Editing preserves typed
   field metadata and payload extras. Unmasked multiline fields use a text area.

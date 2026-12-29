@@ -6934,7 +6934,6 @@ dependencies = [
  "tracing",
  "uuid",
  "zann-crypto",
- "zann-yaml",
  "zeroize",
 ]
 

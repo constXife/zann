@@ -9,26 +9,115 @@ fn project(fields: Value, extra: Value) -> Vec<ItemDetailField> {
 }
 
 #[test]
-fn orders_known_fields_before_alphabetical_custom_fields() {
-    let keys = [
-        "z_custom", "notes", "value", "key", "url", "totp", "otp", "password", "email", "username",
+fn orders_schema_fields_per_type_before_alphabetical_custom_fields() {
+    let login_keys = [
+        "z_custom",
+        "notes",
+        "totp_secret",
+        "url",
+        "password",
+        "username",
         "a_custom",
     ];
-    let fields = keys
+    let login_fields = login_keys
         .into_iter()
         .map(|key| (key.to_string(), json!({"kind": "text", "value": key})))
         .collect::<serde_json::Map<_, _>>();
-    let projected = project(fields.into(), Value::Null);
+    let projected = project(login_fields.into(), Value::Null);
     assert_eq!(
         projected
             .iter()
             .map(|field| field.key.as_str())
             .collect::<Vec<_>>(),
         [
-            "username", "email", "password", "otp", "totp", "url", "key", "value", "notes",
-            "a_custom", "z_custom",
+            "username",
+            "password",
+            "url",
+            "totp_secret",
+            "notes",
+            "a_custom",
+            "z_custom",
         ]
     );
+
+    let card_payload = json!({
+        "v": 1,
+        "typeId": "card",
+        "fields": {
+            "notes": {"kind": "note", "value": "limit"},
+            "z_custom": {"kind": "text", "value": "z"},
+            "cvv": {"kind": "password", "value": "123"},
+            "number": {"kind": "password", "value": "4242"},
+            "bank": {"kind": "text", "value": "Acme"},
+            "expiry": {"kind": "text", "value": "12/28"},
+            "cardholder": {"kind": "text", "value": "Alice"},
+            "pin": {"kind": "password", "value": "0000"},
+            "a_custom": {"kind": "text", "value": "a"}
+        }
+    })
+    .to_string();
+    let card_projected = project_item_fields(&card_payload).expect("project card");
+    assert_eq!(
+        card_projected
+            .iter()
+            .map(|field| field.key.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "number",
+            "expiry",
+            "cvv",
+            "cardholder",
+            "pin",
+            "bank",
+            "notes",
+            "a_custom",
+            "z_custom",
+        ]
+    );
+}
+
+#[test]
+fn detail_labels_and_masking_follow_registry_with_payload_precedence() {
+    let card_payload = json!({
+        "v": 1,
+        "typeId": "card",
+        "fields": {
+            "number": {"kind": "text", "value": "4242"},
+            "cvv": {"kind": "password", "value": "123", "meta": {"masked": false}},
+            "pin": {"kind": "password", "value": "0000"},
+            "notes": {"kind": "note", "value": "branch note"}
+        }
+    })
+    .to_string();
+    let fields = project_item_fields(&card_payload).expect("project card");
+    let field = |key: &str| fields.iter().find(|field| field.key == key).expect("field");
+    let en = zann_ui_core::Catalogue::new("en");
+    let ru = zann_ui_core::Catalogue::new("ru");
+
+    assert_eq!(field("number").label_key, "card_number");
+    assert_eq!(en.field_label(&field("number").label_key), "Card Number");
+    assert_eq!(ru.field_label(&field("number").label_key), "Номер карты");
+    assert_eq!(field("pin").label_key, "card_pin");
+    assert_eq!(ru.field_label(&field("pin").label_key), "PIN-код");
+    // Registry strengthens masking even if payload stored kind=text.
+    assert!(field("number").masked);
+    // Explicit payload meta.masked overrides default.
+    assert!(!field("cvv").masked);
+    assert!(field("pin").masked);
+    // Phase 1 preserves unmasked notes behavior.
+    assert!(!field("notes").masked);
+
+    let iam_payload = json!({
+        "v": 1,
+        "typeId": "cloud_iam",
+        "fields": {
+            "role": {"kind": "text", "value": "admin"}
+        }
+    })
+    .to_string();
+    let iam_fields = project_item_fields(&iam_payload).expect("project cloud_iam");
+    assert_eq!(iam_fields[0].label_key, "role_scope");
+    assert_eq!(en.field_label(&iam_fields[0].label_key), "Role/Scope");
 }
 
 #[test]

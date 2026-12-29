@@ -264,7 +264,7 @@ as native editing. See [the extension build and threat contract](chromium-extens
 know about reqwest, Tauri, libcosmic, Clap, database rows or OS paths.
 
 `zann-yaml` owns the YAML decoding rules and redacted diagnostics shared by
-the server, security profiles and runtime delivery. Its only direct dependencies
+the server and runtime delivery. Its only direct dependencies
 are Serde and the deserializer in `serde-saphyr`. This keeps the standalone
 `zann-client/delivery` feature independent of domain and crypto crates.
 

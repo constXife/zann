@@ -13,7 +13,6 @@ serde_json = "1"
 tracing = "0.1"
 uuid = { version = "1", features = ["v7", "serde"] }
 zann-crypto = { path = "../zann-crypto" }
-zann-yaml = { path = "../zann-yaml" }
 zeroize = "1"
 
 [features]

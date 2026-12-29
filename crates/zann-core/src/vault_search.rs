@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{
-    item_policy::{ceremony_field_visible, field_label_key, website_field},
+    item_policy::{ceremony_field_visible, field_label_key, field_masked, website_field},
     EncryptedPayload, FieldKind,
 };
 
@@ -318,7 +318,7 @@ impl VaultQuery {
             // Paths, queries, rule bodies and arbitrary URL fields stay private.
             let website =
                 type_id == "login" && display_key == "url" && field.kind == FieldKind::Url;
-            let host = if website && field.meta.as_ref().and_then(|m| m.masked) != Some(true) {
+            let host = if website && !field_masked(type_id, key, field) {
                 website_host(&field.value)
             } else {
                 None
@@ -365,7 +365,7 @@ impl VaultQuery {
         for (key, field) in &payload.fields {
             if field.kind != FieldKind::Note
                 || (type_id == "login" && website_field(key).is_some())
-                || field.meta.as_ref().and_then(|m| m.masked) == Some(true)
+                || field_masked(type_id, key, field)
                 || !ceremony_field_visible(&payload.type_id, key)
             {
                 continue;
@@ -388,6 +388,20 @@ impl VaultQuery {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn schema_masked_card_values_are_not_searchable_as_notes() {
+        let payload = EncryptedPayload::from_bytes(
+            br#"{"v":1,"typeId":"card","fields":{"number":{"kind":"note","value":"hiddenmarker"},"notes":{"kind":"note","value":"publicmarker"}}}"#,
+        ).expect("valid card payload");
+        let find = |term| {
+            VaultQuery::new(term, BTreeMap::new())
+                .expect("nonempty search term")
+                .payload_match("", "", "card", &payload, |_| None)
+        };
+        assert_eq!(find("hiddenmarker"), None);
+        assert_eq!(find("publicmarker"), Some(SearchMatch::Note));
+    }
 
     fn ts(secs: i64) -> DateTime<Utc> {
         Utc.timestamp_opt(1_700_000_000 + secs, 0)

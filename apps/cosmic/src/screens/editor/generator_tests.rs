@@ -3,7 +3,7 @@ use zann_ui_core::generator::MAX_PASSWORD_LENGTH;
 
 fn editor() -> State {
     let mut editor = State::create("login").unwrap();
-    editor.update(Message::Path("mail".into()));
+    editor.update(Message::Name("mail".into()));
     editor
 }
 
@@ -21,7 +21,7 @@ fn generated_password_enters_the_existing_masked_draft_and_save_payload() {
         MAX_PASSWORD_LENGTH as usize
     );
     assert!(!editor.revealed[1]);
-    assert!(editor.draft.fields[1].masked());
+    assert!(editor.draft.fields[1].masked_for(&editor.draft.type_id));
     assert!(editor.generator_field.is_none());
     let Outcome::Submit(SaveRequest::Create(request)) = editor.update(Message::Submit) else {
         panic!("valid generated draft")
@@ -89,7 +89,7 @@ fn field_changes_and_focus_loss_close_the_generator_without_mutating_other_field
 #[test]
 fn escape_closes_generator_before_requesting_explicit_discard() {
     let mut state = State::create("login").unwrap();
-    state.update(Message::Path("test".into()));
+    state.update(Message::Name("test".into()));
     state.update(Message::OpenGenerator(1));
     assert!(!state.can_submit());
     assert!(matches!(state.update(Message::Cancel), Outcome::None));
@@ -98,7 +98,11 @@ fn escape_closes_generator_before_requesting_explicit_discard() {
     assert!(state.confirming);
     assert!(matches!(state.update(Message::Submit), Outcome::None));
     assert!(matches!(state.update(Message::Cancel), Outcome::None));
-    assert_eq!(state.draft.path, "test");
+    assert_eq!(state.name, "test");
+    let SaveRequest::Create(request) = state.save_request().expect("preserved draft") else {
+        panic!("expected a create request");
+    };
+    assert_eq!(request.path, "test");
     assert!(state.can_submit());
     state.update(Message::Cancel);
     assert!(matches!(state.update(Message::Discard), Outcome::Cancel));

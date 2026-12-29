@@ -42,6 +42,14 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         return definitions.filter { websites == nil || $0.key != "url" }
     }
 
+    private var advancedDefinitions: [FieldDefinitionFfi] {
+        Self.schemas.first { $0.typeId == typeID }?.advanced ?? []
+    }
+
+    private var allSchemaDefinitions: [FieldDefinitionFfi] {
+        mainDefinitions + advancedDefinitions
+    }
+
     var mainFieldIndices: [Int] {
         mainDefinitions.compactMap { definition in fields.firstIndex { $0.key == definition.key } }
     }
@@ -55,12 +63,15 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         return fields.indices.filter { !managed.contains($0) }
     }
 
-    var missingMainFields: [FieldDefinitionFfi] {
-        mainDefinitions.filter { definition in !fields.contains { $0.key == definition.key } }
+    var missingSchemaFields: [FieldDefinitionFfi] {
+        allSchemaDefinitions.filter { definition in
+            (websites == nil || definition.key != "match_rules")
+                && !fields.contains { $0.key == definition.key }
+        }
     }
 
     func label(for key: String) -> String? {
-        mainDefinitions.first { $0.key == key }?.label
+        allSchemaDefinitions.first { $0.key == key }?.label
     }
 
     private init(mode: Mode, draft: ItemDraftFfi) {
@@ -123,6 +134,24 @@ final class ItemEditorModel: ObservableObject, Identifiable {
 
     func removeField(_ index: Int) {
         apply { try draft.removeField(index: UInt64(index)) }
+    }
+
+    func applyScannedCard(_ card: ScannedCardFfi) {
+        guard typeID == "card" else { return }
+        if let number = card.number, let idx = fields.firstIndex(where: { $0.key == "number" }) {
+            setValue(idx, number)
+        }
+        if let expiry = card.expiry, let idx = fields.firstIndex(where: { $0.key == "expiry" }) {
+            setValue(idx, expiry)
+        }
+        if let cvv = card.cvv, let idx = fields.firstIndex(where: { $0.key == "cvv" }) {
+            setValue(idx, cvv)
+        }
+        if let cardholder = card.cardholder,
+           let idx = fields.firstIndex(where: { $0.key == "cardholder" }),
+           fields[idx].value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            setValue(idx, cardholder)
+        }
     }
 
     /// Validates, stores and returns the saved item; a failure stays in
