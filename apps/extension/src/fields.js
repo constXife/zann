@@ -1,22 +1,33 @@
 // Serialized by scripting.executeScript into the isolated world; no imports,
 // page-provided origin authority or submit listener. Shared by both UI surfaces.
 export function pageFields(command) {
+  const key = command.namespace === 'inline' ? '__zannInlineFieldsV1' : '__zannPopupFieldsV1';
+  if (command.operation === 'clear' && command.namespace === 'inline') { delete globalThis[key]; return { ok: true }; }
   if (location.href !== command.frameURL || top.location.href !== command.topURL) return { ok: false, error: 'Page changed.' };
   const visible = field => field instanceof HTMLInputElement && field.isConnected &&
     !field.disabled && !field.readOnly && !field.closest('[inert]') &&
     field.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
     field.getClientRects().length > 0;
-  const key = command.namespace === 'inline' ? '__zannInlineFieldsV1' : '__zannPopupFieldsV1';
   const kind = (form, field) => field === form.totp ? 'otp' : field.autocomplete === 'new-password' ? 'new-password' : 'login';
-  if (command.operation === 'scan') {
-    const inputs = []; const roots = [document]; let visited = 0;
+  if (command.operation === 'scan' || command.operation === 'detect') {
+    const inputs = []; const roots = [document]; let visited = 0, concealed = false;
+    const password = field => field.type === 'password';
+    const otp = field => field.autocomplete === 'one-time-code';
     for (let index = 0; index < roots.length; index++) {
       const walker = document.createTreeWalker(roots[index], NodeFilter.SHOW_ELEMENT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         if (++visited > 5000 || roots.length > 100 || inputs.length > 200) return { ok: false, error: 'Page is too large to inspect safely.' };
         if (node.shadowRoot) roots.push(node.shadowRoot);
-        if (node instanceof HTMLInputElement && visible(node)) inputs.push(node);
+        if (!(node instanceof HTMLInputElement)) continue;
+        if (visible(node)) inputs.push(node);
+        else if (password(node) || otp(node)) concealed = true;
       }
+    }
+    // Preloading runs locally in the isolated world. Never retain a selection,
+    // read labels or replace the references used by an actual opening.
+    if (command.operation === 'detect') {
+      const login = inputs.some(field => otp(field) || (password(field) && field.autocomplete !== 'new-password'));
+      return { ok: true, roots, concealed, login, found: login || inputs.some(password) };
     }
     const groups = new Map();
     for (const input of inputs) {
@@ -26,8 +37,8 @@ export function pageFields(command) {
     }
     const forms = [];
     for (const fields of groups.values()) {
-      const passwords = fields.filter(field => field.type === 'password');
-      const totp = fields.filter(field => field.autocomplete === 'one-time-code');
+      const passwords = fields.filter(password);
+      const totp = fields.filter(otp);
       if (!passwords.length && !totp.length) continue;
       const explicit = fields.filter(field => ['username', 'email'].includes(field.autocomplete) || field.type === 'email');
       const before = fields.slice(0, fields.indexOf(passwords[0])).filter(field => field.type === 'text');
@@ -45,7 +56,7 @@ export function pageFields(command) {
     const index = state.forms.findIndex(form => form.username === command.field || form.passwords.includes(command.field) || form.totp === command.field);
     if (index < 0) return { ok: false, error: 'No login form.' };
     state.focus = { form: index, field: command.field };
-    return { ok: true, form: index };
+    return { ok: true, form: index, kind: kind(state.forms[index], command.field) };
   }
   const form = state?.token === command.token ? state.forms[command.form] : null;
   if (!form || !form.passwords.every(field => visible(field) && field.type === 'password') || (form.username && !visible(form.username)) || (form.totp && (!visible(form.totp) || form.totp.autocomplete !== 'one-time-code'))) return { ok: false, error: 'Form changed. Refresh before continuing.' };

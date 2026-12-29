@@ -64,7 +64,9 @@ impl LocalVault {
                 zann_client::config::ConfigError::IdentityChanged,
             ));
         }
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        // The caller publishes the worker only after installing the account
+        // keys and selection that correspond to this new keyring.
+        self.advance_context();
         self.export_authorization
             .lock()
             .expect("export authorization")

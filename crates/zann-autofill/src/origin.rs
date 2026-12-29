@@ -7,7 +7,7 @@ pub const MAX_URL_BYTES: usize = 8192;
 
 /// A canonical, credential-free HTTP(S) URL, including path/query for exact
 /// matching. Fragments are discarded; origins include scheme and effective port.
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct SiteUrl(Url);
 
 impl std::fmt::Debug for SiteUrl {
@@ -77,7 +77,7 @@ impl SiteUrl {
 
     /// A save target never retains URL path, query tokens or fragments.
     pub fn origin_url(&self) -> String {
-        format!("{}/", self.0.origin().ascii_serialization())
+        format!("{}/", self.origin().ascii_serialization())
     }
 
     pub fn host(&self) -> &str {
@@ -94,8 +94,20 @@ impl SiteUrl {
         std::str::from_utf8(domain.as_bytes()).ok()
     }
 
+    pub fn origin(&self) -> url::Origin {
+        self.0.origin()
+    }
+
     pub fn same_origin(&self, other: &Self) -> bool {
-        self.0.origin() == other.0.origin()
+        self.origin() == other.origin()
+    }
+
+    pub(crate) fn domain_origin(&self, domain: &str) -> url::Origin {
+        url::Origin::Tuple(
+            self.0.scheme().to_owned(),
+            Host::Domain(domain.to_owned()),
+            self.0.port_or_known_default().expect("HTTP(S) has a port"),
+        )
     }
 
     pub(crate) fn same_transport(&self, other: &Self) -> bool {

@@ -13,19 +13,32 @@ impl LoginListItem for Label {
     }
 }
 #[wasm_bindgen]
-pub struct NativeLoginList(LoginList<Label>);
+pub struct NativeLoginList(LoginList<Label>, usize);
 #[wasm_bindgen]
 impl NativeLoginList {
     #[wasm_bindgen(constructor)]
     pub fn new(items: &str) -> Result<Self, JsError> {
-        if items.len() > crate::MAX_METADATA_BYTES {
+        let mut list = Self(LoginList::new(vec![]), 0);
+        list.append(items)?;
+        Ok(list)
+    }
+    pub fn append(&mut self, items: &str) -> Result<(), JsError> {
+        let bytes = self.1.saturating_add(items.len());
+        if bytes > crate::MAX_METADATA_BYTES {
             return Err(JsError::new("Login metadata exceeds its size limit."));
         }
         let items: Vec<BrowserMatch> = serde_json::from_str(items)?;
-        if items.len() > SEARCH_MAX_MATCHES {
+        if self.total() + items.len() > SEARCH_MAX_MATCHES {
             return Err(JsError::new("Too many matching logins."));
         }
-        Ok(Self(LoginList::new(items.into_iter().map(Label).collect())))
+        self.0.append(items.into_iter().map(Label));
+        self.1 = bytes;
+        Ok(())
+    }
+    pub fn reorder(&mut self, offsets: &[u32]) -> Result<bool, JsError> {
+        self.0
+            .reorder(offsets)
+            .ok_or_else(|| JsError::new("Invalid login order."))
     }
     pub fn query_limit(&self) -> usize {
         MAX_LOGIN_QUERY_CHARS

@@ -16,6 +16,8 @@ pub use model::*;
 
 pub const VERSION: u8 = 1;
 pub const MAX_BODY_BYTES: usize = 128 * 1024;
+/// Ordinary authenticated channels. Interactive confirmations have separate deadlines.
+pub const CHANNEL_IDLE_TIMEOUT_MS: u32 = 5_000;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,9 +92,29 @@ pub enum Request {
     SiteIcons {
         captures: std::collections::BTreeMap<String, Option<String>>,
     },
+    LoginRevision {
+        revision: String,
+        watch: bool,
+    },
     Query {
         context: BrowserContext,
         cursor: Option<String>,
+    },
+    LoginPage {
+        context: BrowserContext,
+        scope: BrowserScope,
+        ids: Vec<String>,
+    },
+    FindLogins {
+        context: BrowserContext,
+        search: String,
+        gesture: bool,
+    },
+    LinkWebsite {
+        context: BrowserContext,
+        ticket: String,
+        mode: WebsiteSignIn,
+        gesture: bool,
     },
     Save {
         context: BrowserContext,
@@ -142,12 +164,23 @@ pub enum Reply {
     SiteIcons {
         icons: std::collections::BTreeMap<String, String>,
     },
+    LoginRevision {
+        current: bool,
+    },
     Matches {
         page: MatchPage,
     },
     Filled {
         value: String,
         totp: Option<String>,
+    },
+    LinkChoices {
+        origin: String,
+        choices: Vec<LinkChoice>,
+        more: bool,
+    },
+    WebsiteLinked {
+        outcome: LinkOutcome,
     },
     Saved {
         item_id: String,
@@ -169,10 +202,17 @@ impl Drop for Reply {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchPage {
+    pub revision: String,
+    pub keys: Vec<MatchKey>,
     pub items: Vec<BrowserMatch>,
     pub scope: BrowserScope,
     pub next_cursor: Option<String>,
 }
+
+/// Only matched IDs and quality leave the index before profile-local ranking.
+/// 1024 UUID/quality pairs fit the signed body budget even at the longest quality.
+pub const MATCH_KEY_LIMIT: usize = 1024;
+pub type MatchKey = (String, zann_autofill::MatchQuality);
 
 mod auth;
 pub use auth::decode_array;

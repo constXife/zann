@@ -1,4 +1,4 @@
-//! Coarse-grained projection of the canonical complete-login search.
+//! Coarse-grained projection of the canonical progressive login search.
 use wasm_bindgen::prelude::*;
 use zann_client::browser_ipc::{BrowserContext, LoginSearch, MatchPage};
 
@@ -14,14 +14,23 @@ impl NativeLoginSearch {
     pub fn request(&mut self, elapsed_ms: f64) -> Result<String, JsError> {
         Ok(serde_json::to_string(&self.0.request(elapsed_ms)?)?)
     }
-    pub fn accept_page(&mut self, page: &str, elapsed_ms: f64) -> Result<bool, JsError> {
+    pub fn ranked_positions(
+        &self,
+        usage: &crate::NativeBrowserUsage,
+        server: &str,
+    ) -> Result<Vec<u32>, JsError> {
+        Ok(self.0.ranked_positions(&usage.0, server)?)
+    }
+    pub fn accept_page(
+        &mut self,
+        page: &str,
+        elapsed_ms: f64,
+        usage: &crate::NativeBrowserUsage,
+        server: &str,
+    ) -> Result<String, JsError> {
         let page: MatchPage = serde_json::from_str(page)?;
-        Ok(self.0.accept_page(page, elapsed_ms)?)
-    }
-    pub fn matches_found(&self) -> usize {
-        self.0.matches_found()
-    }
-    pub fn result(&mut self, elapsed_ms: f64) -> Result<String, JsError> {
-        Ok(serde_json::to_string(&self.0.take_result(elapsed_ms)?)?)
+        Ok(serde_json::to_string(
+            &self.0.accept_page(page, elapsed_ms, &usage.0, server)?,
+        )?)
     }
 }

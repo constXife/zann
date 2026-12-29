@@ -1,6 +1,7 @@
 // One ephemeral owner per operation/surface. Native packets never enter page messages.
 export class NativeConnection {
-  constructor(chrome, client) {
+  constructor(chrome, client, role) {
+    this.role = role;
     this.client = client;
     this.port = chrome.runtime.connectNative('com.rlyeh.zann');
     this.waiter = null;
@@ -8,6 +9,11 @@ export class NativeConnection {
     this.closed = false;
     this.port.onMessage.addListener(packet => {
       if (this.closed) return;
+      if (this.invalidate) {
+        this.close(new Error('Unexpected notification data.'));
+        this.invalidate();
+        return;
+      }
       if (this.waiter) {
         const waiter = this.waiter; this.waiter = null; waiter.resolve(packet);
       } else if (this.inbox.length === 0) this.inbox.push(packet);
@@ -18,6 +24,13 @@ export class NativeConnection {
       const failed = chrome.runtime.lastError;
       this.close(new Error(failed ? 'Native host unavailable. Check installation and open Zann.' : 'Desktop connection closed. Reconnect explicitly.', { cause: failed }));
     });
+  }
+  observe(invalidate) {
+    if (this.role !== 'observer' || this.closed || this.waiter) throw new Error('Invalid notification channel.');
+    // The terminal subscription can only close. Release all WASM channel keys.
+    this.client.free(); this.client = null;
+    this.invalidate = invalidate;
+    this.port.onDisconnect.addListener(invalidate);
   }
   next() {
     if (this.closed) return Promise.reject(new Error('Connection closed. Reconnect explicitly.'));
@@ -34,7 +47,12 @@ export class NativeConnection {
     this.client.finish(JSON.stringify(await this.next()));
   }
   async request(request) {
+    if (this.invalidate) throw new Error('Notification channel cannot send requests.');
+    if (this.role === 'observer' && !(request.method === 'pair_status' || (request.method === 'login_revision' && request.watch === true))) {
+      throw new Error('Invalid notification channel request.');
+    }
     if (this.closed) throw new Error('Connection closed. Reconnect explicitly.');
+    this.lastRequest = { at: performance.now() };
     this.port.postMessage(JSON.parse(this.client.request(JSON.stringify(request))));
     return this.readReply();
   }
@@ -66,6 +84,6 @@ export class NativeConnection {
     if (this.closed) return;
     this.closed = true;
     this.waiter?.reject(error); this.waiter = null; this.inbox.length = 0;
-    this.port.disconnect(); this.client.free();
+    this.port.disconnect(); this.client?.free();
   }
 }

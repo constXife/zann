@@ -548,7 +548,7 @@ async fn cyrillic_case_insensitive_ranking() {
 async fn login_search_matches_only_unmasked_website_hosts_including_never_fill_links() {
     use zann_core::vault_search::SearchMatch;
     let fx = Fixture::new().await;
-    let payload = EncryptedPayload::from_bytes(br#"{"v":1,"typeId":"login","fields":{
+    let mut payload = EncryptedPayload::from_bytes(br#"{"v":1,"typeId":"login","fields":{
         "url":{"kind":"url","value":"https://auth.example.org/"},
         "autofill_url_2":{"kind":"url","value":"https://gitlab.example.net/privatepath?token=privatequery"},
         "autofill_rules_2":{"kind":"text","value":"{\"mode\":\"never\"}"},
@@ -556,6 +556,11 @@ async fn login_search_matches_only_unmasked_website_hosts_including_never_fill_l
         "autofill_rules_3":{"kind":"text","value":"{\"mode\":\"regex\",\"pattern\":\"privatepattern\"}"},
         "custom":{"kind":"url","value":"https://arbitrary.example.org"}
     }}"#).unwrap();
+    for n in 4..=32 {
+        let site =
+            zann_autofill::SiteUrl::parse(&format!("https://portal{n}.example.org/")).unwrap();
+        zann_autofill::link_origin(&mut payload, &site, zann_autofill::MatchRules::Sso).unwrap();
+    }
     fx.insert_item_with_payload(
         Uuid::from_u128(1),
         "Work",
@@ -568,6 +573,8 @@ async fn login_search_matches_only_unmasked_website_hosts_including_never_fill_l
     .await;
     for (text, count) in [
         ("gitlab", 1),
+        ("portal32", 1),
+        ("sso", 0),
         ("work auth", 1),
         ("privatepath", 0),
         ("privatequery", 0),

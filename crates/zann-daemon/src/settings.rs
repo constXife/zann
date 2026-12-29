@@ -98,6 +98,7 @@ impl DaemonControl {
         let mut candidate = state.pairings.clone();
         candidate.retain(|p| p.public_key != public_key);
         state.pairings = candidate;
+        state.observers.revoke(public_key);
         state.cursors.revoke(public_key);
         state.tickets.revoke(public_key);
         if state

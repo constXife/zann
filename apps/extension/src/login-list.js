@@ -28,7 +28,7 @@ export class VirtualLoginList {
     input.addEventListener('input', () => this.boundary(() => {
       if (!this.model) return;
       this.revision++; this.model.filter(input.value); this.selected = this.model.count() ? 0 : -1;
-      root.scrollTop = 0; this.render();
+      this.render(true);
     }));
     const keyboard = event => {
       if (!event.isTrusted || event.isComposing || (event.key === 'Enter' && event.target instanceof HTMLButtonElement)) return;
@@ -52,14 +52,52 @@ export class VirtualLoginList {
     this.input.value = ''; this.input.disabled = true; this.input.removeAttribute('aria-activedescendant'); this.root.removeAttribute('aria-activedescendant');
     this.input.setAttribute('aria-expanded', 'false'); this.search.hidden = true; this.root.hidden = true;
     this.empty.hidden = true; this.count.textContent = ''; this.layer.replaceChildren(); this.spacer.style.height = '0px';
-    this.icons = null; this.onFill = null; this.failure = null;
+    this.expected = 0; this.icons = null; this.onFill = null; this.failure = null; this.inlineHost = undefined;
+    this.empty.textContent = ''; this.height = 0; this.root.style.height = '';
+    this.layer.style.transform = '';
   }
-  setModel(model, onFill, inlineHost, icons) {
-    this.clear(); this.model = model; this.onFill = onFill; this.inlineHost = inlineHost; this.icons = icons;
+  setModel(model, onFill, inlineHost, total) {
+    this.clear(); this.model = model; this.onFill = onFill; this.inlineHost = inlineHost; this.icons = new Map(); this.expected = total;
     this.selected = model.count() ? 0 : -1; this.input.maxLength = model.query_limit();
-    this.search.hidden = model.total() * LOGIN_ROW_HEIGHT <= this.maxHeight;
+    this.search.hidden = total * LOGIN_ROW_HEIGHT <= this.maxHeight;
     this.root.tabIndex = this.search.hidden ? 0 : -1;
-    this.input.disabled = false; this.disabled = false; this.root.scrollTop = 0; this.render();
+    this.input.disabled = false; this.disabled = false; this.render(true);
+  }
+  append(items) {
+    if (!this.model) return;
+    this.model.append(JSON.stringify(items));
+    if (this.selected < 0 && this.model.count()) this.selected = 0;
+    this.render(false, true);
+  }
+  addIcons(icons) {
+    if (!this.model || !icons.length) return;
+    for (const [host, pixels] of icons) this.icons.set(host, pixels);
+    for (const button of this.layer.children) {
+      const pixels = this.icons.get(button.dataset.host);
+      if (!pixels || button.querySelector('canvas')) continue;
+      button.querySelector('.avatar')?.remove();
+      button.prepend(siteIcon(pixels));
+    }
+  }
+  park() {
+    if (this.animation !== undefined) cancelAnimationFrame(this.animation);
+    this.animation = undefined;
+    const changed = this.input.value || this.selected > 0 || this.root.scrollTop;
+    if (this.input.value) this.model.filter('');
+    this.input.value = '';
+    this.selected = this.model.count() ? 0 : -1;
+    if (changed) this.render(true);
+    for (const target of [this.input, this.root]) target.removeAttribute('aria-activedescendant');
+  }
+  reorder(positions) {
+    if (this.model.reorder(Uint32Array.from(positions))) {
+      this.revision++;
+      this.render(true);
+    }
+  }
+  activate() {
+    const selected = this.layer.querySelector('[aria-selected=true]');
+    if (selected) for (const target of [this.input, this.root]) target.setAttribute('aria-activedescendant', selected.id);
   }
   setDisabled(disabled) {
     this.disabled = disabled;
@@ -88,15 +126,24 @@ export class VirtualLoginList {
     else if (bottom > this.root.scrollTop + this.height) this.root.scrollTop = bottom - this.height;
     this.render(); return true;
   }
-  render() {
+  render(resetScroll = false, append = false) {
     if (!this.model) return;
     const total = this.model.total(), count = this.model.count();
-    this.count.textContent = this.messages.count(count, total);
-    this.empty.hidden = count !== 0; this.empty.textContent = total ? this.messages.noResults : this.messages.empty;
+    const pending = total < this.expected;
+    this.count.textContent = this.messages.count(count, total) + (pending ? ' …' : '');
+    this.empty.hidden = count !== 0; this.empty.textContent = pending ? '…' : total ? this.messages.noResults : this.messages.empty;
     this.root.hidden = count === 0; this.input.setAttribute('aria-expanded', String(count > 0));
     this.height = Math.min(count * LOGIN_ROW_HEIGHT, this.maxHeight);
     this.root.style.height = `${this.height}px`; this.spacer.style.height = `${count * LOGIN_ROW_HEIGHT}px`;
+    // Chromium ignores scrollTop writes on a hidden scroll container.
+    if (resetScroll) this.root.scrollTop = 0;
     const { start, end } = visibleWindow(count, this.root.scrollTop, this.height, LOGIN_ROW_HEIGHT, 2);
+    // Appending outside the window must preserve the focused/clicked node.
+    if (append && this.layer.children.length === end - start &&
+        (!count || this.layer.firstChild?.dataset.index === String(start))) {
+      for (const row of this.layer.children) row.setAttribute('aria-setsize', String(count));
+      return;
+    }
     const rows = JSON.parse(this.model.window(start, end - start));
     const revision = this.revision, focused = this.layer.contains(document.activeElement) ? document.activeElement.dataset.index : null;
     this.layer.style.transform = `translateY(${start * LOGIN_ROW_HEIGHT}px)`;
@@ -106,6 +153,7 @@ export class VirtualLoginList {
       button.id = `${this.root.id}-row-${index}`; button.dataset.index = String(index); button.setAttribute('role', 'option');
       button.setAttribute('aria-posinset', String(index + 1)); button.setAttribute('aria-setsize', String(count));
       button.setAttribute('aria-selected', String(index === this.selected));
+      button.dataset.host = item.saved_host;
       const pixels = this.icons.get(item.saved_host);
       if (pixels) button.append(siteIcon(pixels));
       else if (this.inlineHost === undefined) {

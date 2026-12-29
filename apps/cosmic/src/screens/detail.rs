@@ -106,7 +106,10 @@ impl Detail {
         fields
             .into_iter()
             .map(|field| Field {
-                label: field_label(&field.label_key),
+                label: match field.sign_in_label {
+                    Some(mode) => format!("{} · {}", field_label(&field.label_key), t(mode)),
+                    None => field_label(&field.label_key),
+                },
                 key: field.key,
                 value: field.value,
                 masked: field.masked,

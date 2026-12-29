@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use zann_client::app::local::{LocalError, LocalVaultService};
+use zann_client::app::local::{BrowserLookup, LocalError, LocalVaultService};
 use zann_crypto::ipc_signatures::IpcSigningKey;
 use zeroize::Zeroizing;
 
@@ -16,6 +16,9 @@ use zann_client::browser_ipc::{ErrorCode, MatchPage, Reply, Request, SignedReply
 mod account_access;
 mod cursors;
 mod fill;
+mod website;
+pub(crate) use website::WebsiteReview;
+mod observer;
 mod pairing;
 mod passkey;
 pub(crate) use pairing::PairingAttempt;
@@ -26,6 +29,7 @@ pub(crate) struct State {
     pub pairing: Option<PairingWindow>,
     pub cursors: cursors::CursorStore,
     pub tickets: passkey::Tickets,
+    pub observers: observer::Observers,
 }
 
 pub(crate) struct Engine {
@@ -50,6 +54,7 @@ impl Engine {
                 pairing: None,
                 cursors: cursors::CursorStore::default(),
                 tickets: passkey::Tickets::default(),
+                observers: observer::Observers::default(),
             }),
             running: AtomicBool::new(true),
             vault,
@@ -92,6 +97,7 @@ impl Engine {
         // request can retain a stale authorization snapshot.
         let mut state = self.state.lock().expect("lock poisoned");
         self.check_running()?;
+        let review = stream.link.take();
         let paired = state.pairings.iter().any(|p| p.public_key == public);
         if let Some(reply) =
             self.pairing_request(&mut state, &public, nonce, stream.binding(), &body, attempt)?
@@ -119,6 +125,39 @@ impl Engine {
         let delivery = |error: DaemonError| LocalError::BrowserDelivery(Box::new(error));
         let icon_page = stream.icon_page.take();
         let result = match body {
+            Request::LoginRevision { revision, watch } => {
+                let observer = if watch {
+                    let Some(observer) = state.observers.subscribe(&public, stream)? else {
+                        return self.send(
+                            stream,
+                            nonce,
+                            request.sequence,
+                            &Reply::Error {
+                                code: ErrorCode::Limit,
+                            },
+                        );
+                    };
+                    Some(observer)
+                } else {
+                    None
+                };
+                self.vault.browser_login_revision(
+                    &revision,
+                    observer.as_ref().map(Arc::downgrade),
+                    &mut |current| {
+                        if current {
+                            stream.observer = observer.clone();
+                        }
+                        self.send(
+                            stream,
+                            nonce,
+                            request.sequence,
+                            &Reply::LoginRevision { current },
+                        )
+                        .map_err(delivery)
+                    },
+                )
+            }
             Request::SiteIcons { captures } => {
                 let Some((scope, hosts)) = icon_page else {
                     return self.send(
@@ -218,13 +257,28 @@ impl Engine {
             | Request::PairFinish { .. } => {
                 unreachable!()
             }
-            Request::Save {
+            Request::FindLogins {
                 context,
-                scope,
-                login,
-                gesture,
+                search,
+                gesture: true,
+            } => self
+                .vault
+                .browser_find_logins(context.clone(), search, &mut |targets| {
+                    let (review, reply) = WebsiteReview::new(&public, context.clone(), targets);
+                    stream.link = Some(review);
+                    stream.await_confirmation();
+                    self.send(stream, nonce, request.sequence, &reply)
+                        .map_err(delivery)
+                }),
+            Request::LinkWebsite {
+                context,
+                ticket,
+                mode,
+                gesture: true,
             } => {
-                if !gesture {
+                let Some((scope, target)) =
+                    review.and_then(|r| r.select(&public, &context, &ticket))
+                else {
                     return self.send(
                         stream,
                         nonce,
@@ -233,15 +287,54 @@ impl Engine {
                             code: ErrorCode::Refused,
                         },
                     );
-                }
+                };
                 self.vault
-                    .browser_save(context, scope, login, &mut |item_id| {
-                        self.send(stream, nonce, request.sequence, &Reply::Saved { item_id })
-                            .map_err(delivery)
+                    .browser_link_website(context, scope, target, mode, &mut |outcome| {
+                        self.send(
+                            stream,
+                            nonce,
+                            request.sequence,
+                            &Reply::WebsiteLinked { outcome },
+                        )
+                        .map_err(delivery)
                     })
             }
-            Request::Query { context, cursor } => {
-                let after = state.cursors.begin(cursor, &public, nonce, &context)?;
+            Request::FindLogins { gesture: false, .. }
+            | Request::LinkWebsite { gesture: false, .. }
+            | Request::Save { gesture: false, .. } => {
+                return self.send(
+                    stream,
+                    nonce,
+                    request.sequence,
+                    &Reply::Error {
+                        code: ErrorCode::Refused,
+                    },
+                );
+            }
+            Request::Save {
+                context,
+                scope,
+                login,
+                gesture: true,
+            } => self
+                .vault
+                .browser_save(context, scope, login, &mut |item_id| {
+                    self.send(stream, nonce, request.sequence, &Reply::Saved { item_id })
+                        .map_err(delivery)
+                }),
+            query @ (Request::Query { .. } | Request::LoginPage { .. }) => {
+                let (context, lookup) = match query {
+                    Request::Query { context, cursor } => {
+                        let after = state.cursors.begin(cursor, &public, nonce, &context)?;
+                        (context, BrowserLookup::Index(after))
+                    }
+                    Request::LoginPage {
+                        context,
+                        scope,
+                        ids,
+                    } => (context, BrowserLookup::Rows { scope, ids }),
+                    _ => unreachable!(),
+                };
                 if state.cursors.check_capacity(nonce).is_err() {
                     return self.send(
                         stream,
@@ -253,7 +346,7 @@ impl Engine {
                     );
                 }
                 self.vault
-                    .browser_query(context.clone(), after, &mut |page| {
+                    .browser_lookup(context.clone(), lookup, &mut |page| {
                         stream.icon_page = Some((
                             page.scope.clone(),
                             page.items
@@ -271,6 +364,8 @@ impl Engine {
                             request.sequence,
                             &Reply::Matches {
                                 page: MatchPage {
+                                    revision: page.revision,
+                                    keys: page.keys,
                                     items: page.items,
                                     scope: page.scope,
                                     next_cursor,

@@ -60,6 +60,7 @@ fn fixture_with_password(password: String) -> (tempfile::TempDir, Arc<LocalVault
     core.runtime
         .block_on(LocalVaultRepo::new(&pool).insert_if_absent(&vault))
         .expect("vault");
+    core.start_login_worker();
     (dir, core, first, remote.id)
 }
 

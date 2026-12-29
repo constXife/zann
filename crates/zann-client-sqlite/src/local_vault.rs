@@ -12,7 +12,7 @@ use zann_client::app::{
 use zann_client::config::{ConfigRepository, CredentialStore, LegacyCredentialSource};
 use zann_core::{ItemCounts as DomainItemCounts, ItemListParams, ItemsService};
 use zann_crypto::crypto::SecretKey;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test, feature = "test-support"))]
 use zann_crypto::secrets::{FieldKind, FieldValue};
 #[cfg(any(test, feature = "test-support"))]
 use zann_crypto::vault_crypto;
@@ -47,6 +47,8 @@ pub struct LocalVault {
     database_path: PathBuf,
     context_gate: RwLock<()>,
     context_generation: Arc<AtomicU64>,
+    login_matchers: Arc<tokio::sync::Mutex<browser::MatcherCache>>,
+    login_worker: Mutex<Option<browser::LoginWorker>>,
     storage_id: Mutex<Option<Uuid>>,
     vault_id: Mutex<Option<Uuid>>,
     device_key: Mutex<Option<Arc<SecretKey>>>,
@@ -68,6 +70,7 @@ impl Drop for LocalVault {
     /// thread, which holds no async runtime of its own, so dropping the vault
     /// is safe inside one too.
     fn drop(&mut self) {
+        self.cancel_login_worker();
         let pool = match self.pool.get_mut() {
             Ok(database) => database.pool().clone(),
             Err(poisoned) => poisoned.into_inner().pool().clone(),
@@ -132,7 +135,7 @@ impl LocalVault {
         *self.pool.lock().expect("lock poisoned") = database;
         *self.identity_probe.lock().expect("identity lock") = probe;
         *self.storage_id.lock().expect("lock poisoned") = storage_id;
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.advance_context();
         Ok(())
     }
 
@@ -153,12 +156,28 @@ impl LocalVault {
     }
 
     fn account_key(&self) -> LocalResult<Arc<SecretKey>> {
-        let _root = self.root_key()?;
-        self.account_key_for_storage(self.storage_id()?)
+        self.resolve_account_key(None)
     }
 
     fn account_key_for_storage(&self, storage: Uuid) -> LocalResult<Arc<SecretKey>> {
-        let _root = self.root_key()?;
+        self.resolve_account_key(Some(storage))
+    }
+
+    fn resolve_account_key(&self, storage: Option<Uuid>) -> LocalResult<Arc<SecretKey>> {
+        // Verify the database and unlocked state once, before resolving either
+        // the current selection or an explicitly requested account.
+        self.verify_database()?;
+        self.unlocked_account_key(storage)
+    }
+
+    fn unlocked_account_key(&self, storage: Option<Uuid>) -> LocalResult<Arc<SecretKey>> {
+        if self.device_key.lock().expect("device key").is_none() {
+            return Err(LocalError::Locked);
+        }
+        let storage = match storage {
+            Some(id) => id,
+            None => self.storage_id()?,
+        };
         self.account_keys
             .lock()
             .expect("lock poisoned")
@@ -215,7 +234,7 @@ impl LocalVault {
             .map_err(|err| LocalError::Service(err.to_string()))
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test, feature = "test-support"))]
     pub fn debug_create_kv_item(
         &self,
         path: String,
@@ -287,7 +306,7 @@ impl LocalVault {
 
     fn save_remembered(&self, remembered: &RememberedUnlockStore) -> LocalResult<()> {
         remembered.save(&self.root).map_err(unlock_error)?;
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         self.export_authorization
             .lock()
             .expect("export authorization")
@@ -362,6 +381,8 @@ impl LocalVault {
             database_path,
             context_gate: RwLock::new(()),
             context_generation: Arc::new(AtomicU64::new(0)),
+            login_matchers: Arc::default(),
+            login_worker: Mutex::default(),
             storage_id: Mutex::new(storage_id),
             vault_id: Mutex::new(None),
             device_key: Mutex::new(None),
@@ -495,6 +516,7 @@ mod recovery;
 use identity::*;
 
 mod browser;
+mod browser_link;
 mod browser_passkey;
 mod browser_save;
 mod context;

@@ -17,6 +17,10 @@ use crate::local::{
 };
 use crate::SqlitePool;
 
+mod bounded;
+use bounded::vault_identifiers_are_bounded;
+pub(crate) use bounded::{bounded_vault_preflight, bounded_vault_scope_membership};
+
 const MAX_LOCAL_VAULTS_PER_STORAGE: usize = 200;
 const LOCAL_VAULT_QUERY_LIMIT: i64 = 201;
 const LOCAL_VAULT_CAP_OFFSET: i64 = 199;
@@ -206,45 +210,6 @@ impl<'a> LocalVaultRepo<'a> {
         let result = Self::get_by_id_in_bounded(&mut tx, storage_id, vault_id).await?;
         tx.commit().await?;
         Ok(result)
-    }
-    pub(crate) async fn get_by_id_in_bounded(
-        tx: &mut Transaction<'static, Sqlite>,
-        storage_id: Uuid,
-        vault_id: Uuid,
-    ) -> Result<Option<LocalVault>, LocalProjectionReadError> {
-        if storage_id.is_nil() || vault_id.is_nil() {
-            return Err(LocalProjectionReadError::InvalidInput);
-        }
-        let preflight = bounded_vault_preflight(tx, storage_id, Some(vault_id)).await?;
-        let Some(valid) = preflight else {
-            return Ok(None);
-        };
-        if !valid {
-            return Err(LocalProjectionReadError::CorruptProjection);
-        }
-        let vault = query_as!(
-            LocalVault,
-            r#"
-            SELECT
-                id as "id",
-                storage_id as "storage_id",
-                slug,
-                name,
-                kind,
-                is_default,
-                vault_key_enc,
-                key_wrap_type,
-                cache_key_fp,
-                last_synced_at as "last_synced_at"
-            FROM local_vaults
-            WHERE storage_id = ?1 AND id = ?2
-            "#,
-            storage_id,
-            vault_id
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
-        Ok(vault)
     }
 
     pub async fn create(&self, vault: &LocalVault) -> Result<(), sqlx_core::Error> {
@@ -632,158 +597,6 @@ impl<'a> LocalVaultRepo<'a> {
         .await
         .map(|result| result.rows_affected())
     }
-}
-
-pub(crate) async fn bounded_vault_preflight(
-    tx: &mut Transaction<'static, Sqlite>,
-    storage_id: Uuid,
-    vault_id: Option<Uuid>,
-) -> Result<Option<bool>, sqlx_core::Error> {
-    if let Some(vault_id) = vault_id {
-        match bounded_vault_scope_membership(tx, storage_id, vault_id).await? {
-            None => return Ok(None),
-            Some(false) => return Ok(Some(false)),
-            Some(true) => {}
-        }
-        let valid = query!(
-            r#"
-            SELECT CASE WHEN
-                CASE WHEN typeof(id) IN ('blob', 'text')
-                    THEN octet_length(id) IN (16, 36) ELSE 0 END
-                AND CASE WHEN typeof(storage_id) IN ('blob', 'text')
-                    THEN octet_length(storage_id) IN (16, 36) ELSE 0 END
-                AND CASE WHEN typeof(slug) = 'text'
-                    THEN octet_length(slug) BETWEEN 1 AND ?2 ELSE 0 END
-                AND CASE WHEN typeof(name) = 'text'
-                    THEN octet_length(name) BETWEEN 1 AND ?3 ELSE 0 END
-                AND CASE WHEN typeof(kind) = 'integer'
-                    THEN kind IN (1, 2) ELSE 0 END
-                AND CASE WHEN typeof(is_default) = 'integer'
-                    THEN is_default IN (0, 1) ELSE 0 END
-                AND CASE WHEN typeof(vault_key_enc) = 'blob'
-                    THEN length(vault_key_enc) BETWEEN CASE WHEN key_wrap_type = 2 THEN 0 ELSE 1 END AND ?4 ELSE 0 END
-                AND CASE WHEN typeof(key_wrap_type) = 'integer'
-                    THEN key_wrap_type IN (1, 2, 3) ELSE 0 END
-                AND (cache_key_fp IS NULL OR CASE WHEN typeof(cache_key_fp) = 'text'
-                    THEN octet_length(cache_key_fp) = ?5 ELSE 0 END)
-                AND (last_synced_at IS NULL OR typeof(last_synced_at) = 'integer')
-            THEN 1 ELSE 0 END AS valid
-            FROM local_vaults
-            WHERE storage_id = ?6 AND id = ?1
-            "#,
-            vault_id,
-            MAX_LOCAL_VAULT_SLUG_BYTES as i64,
-            MAX_LOCAL_VAULT_NAME_BYTES as i64,
-            MAX_LOCAL_VAULT_KEY_ENVELOPE_BYTES as i64,
-            LOCAL_VAULT_CACHE_KEY_FP_BYTES as i64,
-            storage_id
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
-        return valid
-            .map(|row| row.try_get::<i64, _>("valid").map(|value| value == 1))
-            .transpose();
-    }
-
-    if !vault_identifiers_are_bounded(tx).await? {
-        return Ok(Some(false));
-    }
-
-    let exists = query!(
-        r#"
-        SELECT 1
-        FROM local_vaults
-        WHERE storage_id = ?1
-        LIMIT 1
-        "#,
-        storage_id
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some();
-    if !exists {
-        return Ok(None);
-    }
-    let corrupt = query!(
-        r#"
-        SELECT 1
-        FROM local_vaults
-        WHERE storage_id = ?1
-          AND CASE WHEN
-            CASE WHEN typeof(id) IN ('blob', 'text')
-                THEN octet_length(id) IN (16, 36) ELSE 0 END
-            AND CASE WHEN typeof(storage_id) IN ('blob', 'text')
-                THEN octet_length(storage_id) IN (16, 36) ELSE 0 END
-            AND CASE WHEN typeof(slug) = 'text'
-                THEN octet_length(slug) BETWEEN 1 AND ?2 ELSE 0 END
-            AND CASE WHEN typeof(name) = 'text'
-                THEN octet_length(name) BETWEEN 1 AND ?3 ELSE 0 END
-            AND CASE WHEN typeof(kind) = 'integer'
-                THEN kind IN (1, 2) ELSE 0 END
-            AND CASE WHEN typeof(is_default) = 'integer'
-                THEN is_default IN (0, 1) ELSE 0 END
-            AND CASE WHEN typeof(vault_key_enc) = 'blob'
-                THEN length(vault_key_enc) BETWEEN CASE WHEN key_wrap_type = 2 THEN 0 ELSE 1 END AND ?4 ELSE 0 END
-            AND CASE WHEN typeof(key_wrap_type) = 'integer'
-                THEN key_wrap_type IN (1, 2, 3) ELSE 0 END
-            AND (cache_key_fp IS NULL OR CASE WHEN typeof(cache_key_fp) = 'text'
-                THEN octet_length(cache_key_fp) = ?5 ELSE 0 END)
-            AND (last_synced_at IS NULL OR typeof(last_synced_at) = 'integer')
-          THEN 1 ELSE 0 END = 0
-        LIMIT 1
-        "#,
-        storage_id,
-        MAX_LOCAL_VAULT_SLUG_BYTES as i64,
-        MAX_LOCAL_VAULT_NAME_BYTES as i64,
-        MAX_LOCAL_VAULT_KEY_ENVELOPE_BYTES as i64,
-        LOCAL_VAULT_CACHE_KEY_FP_BYTES as i64
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some();
-    Ok(Some(!corrupt))
-}
-
-pub(crate) async fn bounded_vault_scope_membership(
-    tx: &mut Transaction<'static, Sqlite>,
-    storage_id: Uuid,
-    vault_id: Uuid,
-) -> Result<Option<bool>, sqlx_core::Error> {
-    if !vault_identifiers_are_bounded(tx).await? {
-        return Ok(Some(false));
-    }
-    query!(
-        r#"SELECT 1 FROM local_vaults WHERE storage_id = ?1 AND id = ?2"#,
-        storage_id,
-        vault_id
-    )
-    .fetch_optional(&mut **tx)
-    .await
-    .map(|row| row.map(|_| true))
-}
-
-/// Checks only SQLite record metadata, so even an attacker-sized dynamic ID is
-/// rejected without loading the identifier body into application memory.
-pub(crate) async fn vault_identifiers_are_bounded(
-    tx: &mut Transaction<'static, Sqlite>,
-) -> Result<bool, sqlx_core::Error> {
-    query!(
-        r#"
-        SELECT 1
-        FROM local_vaults
-        WHERE CASE
-            WHEN typeof(id) NOT IN ('blob', 'text') THEN 1
-            WHEN octet_length(id) NOT IN (16, 36) THEN 1
-            WHEN typeof(storage_id) NOT IN ('blob', 'text') THEN 1
-            WHEN octet_length(storage_id) NOT IN (16, 36) THEN 1
-            ELSE 0
-        END
-        LIMIT 1
-        "#
-    )
-    .fetch_optional(&mut **tx)
-    .await
-    .map(|row| row.is_none())
 }
 
 async fn ensure_vault_capacity(

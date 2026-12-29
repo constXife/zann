@@ -90,7 +90,7 @@ struct ItemEditorView: View {
             #endif
             fieldRows(editor.mainFieldIndices, labeled: true)
             if let websites = editor.websites {
-                ForEach(Array(websites.sites.enumerated()), id: \.offset) { slot, site in
+                ForEach(Array(websites.enumerated()), id: \.offset) { slot, site in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             fieldRows([Int(site.urlIndex)], labeled: true, labelKey: "fields.url")
@@ -124,10 +124,10 @@ struct ItemEditorView: View {
                         }
                     }
                 }
-                Button(action: editor.addWebsite) {
-                    Label(strings("autofill.addWebsite"), systemImage: "plus").appleTouchTarget()
+                ViewThatFits(in: .horizontal) {
+                    HStack { addWebsiteButtons }
+                    VStack(alignment: .leading) { addWebsiteButtons }
                 }
-                .disabled(!websites.canAdd)
             }
             DisclosureGroup(isExpanded: $additionalExpanded) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -147,6 +147,16 @@ struct ItemEditorView: View {
             } label: {
                 Text(strings("create.additionalFields"))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var addWebsiteButtons: some View {
+        Button { editor.addWebsite(.host) } label: {
+            Label(strings("autofill.addWebsite"), systemImage: "plus").appleTouchTarget()
+        }
+        Button { editor.addWebsite(.sso) } label: {
+            Label(strings("autofill.addSsoPortal"), systemImage: "plus").appleTouchTarget()
         }
     }
 

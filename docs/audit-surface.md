@@ -56,6 +56,22 @@ The current surface covers:
 - the browser port and delivery lease under `zann-client/src/app/local`, its
   native adapter, and bounded login page reads in
   `crates/zann-db/src/{services/browser.rs,local/item_repo/browser.rs}`;
+- reverse candidate index in `crates/zann-autofill/src/matcher/index.rs`,
+  journal in `crates/zann-db/migrations/0016_browser_login_changes.sql`,
+  OS notifications and writer reservation in `crates/zann-db/src/sqlite_watch.rs`
+  and `sqlite_watch/windows.rs`,
+  background build and matching in
+  `crates/zann-client-sqlite/src/local_vault/browser/{worker,update,query,cache}.rs`
+  and session invalidation in `local_vault/context.rs`. Check cancellation
+  during OS and SQLite waits, release of page keys and generation checks before a
+  worker can write to the index of a new selection. Review per-vault event
+  isolation, cross-process notifications before commit, query races with publication, pinned file and logical
+  identity checks, snapshot consistency and rebuilds across journal gaps.
+  Check URL and regex lifetime, engine eviction, ciphertext and key revision
+  binding, and fresh authentication before fill in `local_vault/browser.rs`.
+  Only public unmasked text usernames within the IPC bound may be retained.
+  Clear titles and usernames on eviction or lock. No passwords, OTP seeds,
+  payloads or keys may enter the projection or survive a selection change;
 - the login page bound in `zann-core/src/constants.rs` and the supporting
   `crates/zann-db/migrations/0006_browser_login_index.sql` index;
 
@@ -151,6 +167,14 @@ credential commits or roll back a completed trust decision.
 - `crates/zann-browser/**`: WASM projection, browser entropy feature selection.
 - `crates/zann-client/src/browser_ipc{.rs,/**}`: canonical shared wire/signature and
   single-flight client; no daemon-local protocol copy remains.
+- Website linking in `apps/extension/src/website-link.js`,
+  `crates/zann-daemon/src/engine/website.rs` and
+  `crates/zann-client-sqlite/src/local_vault/browser_link.rs`. The paired
+  toolbar can search login paths outside the current site's matches and grant
+  future password fill on a new origin. Review the two explicit gestures,
+  document recheck, one-use channel ticket, scope and revision checks,
+  SSO veto and atomic edit. A compromised pairing could exercise this
+  authority. No inline or web content entry point may initiate it.
 - `crates/zann-client-sqlite/src/local_vault/browser_save.rs`: selection-bound
   typed login creation under the native lease.
 - `crates/zann-db/src/services/create_item.rs`, `local/{item_repo,item_history_repo,pending_change_repo}.rs`:
@@ -160,7 +184,48 @@ credential commits or roll back a completed trust decision.
 Browser pages have no window-message or external-runtime entry point. Only the
 packaged isolated adapter and extension iframe use internal runtime ports. The
 worker verifies the granted host, top document, stable runtime document IDs,
-read-only iframe ancestor origins and active tab before release. The paired extension is trusted to
+read-only iframe ancestor origins and active tab before release. Detection in
+`apps/extension/src/fields.js` may prepare an inert frame on a granted active
+document. A paired login or OTP form can send the site context to the local
+daemon during discovery and rank the first page with profile-local usage.
+Missing pairing and generation-only forms must not launch the host.
+Review `apps/extension/src/prepared-logins.js` for separate staging and opening
+challenges. Only the inert verified frame can receive labels and icons before
+focus. A trusted primary pointer press may start the stored pairing read
+and fresh iframe challenge for a staged list. No field token or native
+request may originate from this hint. Cancel a press without focus and
+verify the list stays inert and keyboard focus gets a new challenge.
+Hold the two checks independently. Neither alone may enable the list.
+After focus and admission the worker must recheck the field, document,
+grant and native revision before activation.
+Check that parallel reads of the bound tab, document and Chrome permission
+all succeed before an inline field operation.
+The passive observer must accept no further RPCs. A disconnect, lock, index
+revision change or revocation must purge both staged and parked rows.
+Dismissal removes action listeners and field authority. Reopening must
+repeat admission and revision checks even on a warm connection. Only an
+inert list may apply MRU permutations. Check that offsets cannot introduce
+a new row, duplicate a row or change the item ID used for a fill. A trusted fill rechecks
+the current vault record. The daemon checks pairing for each request even on reused channels.
+The iframe keeps its viewport while hidden in the same document. Check
+that close makes the frame inert, invisible and unable to receive pointer
+events. A resize or scroll must never reveal it. Chrome's runtime port
+must admit a fresh opening before the parent restores interaction. Review the
+one-use port binding, per-opening challenge and listener removal in
+`apps/extension/src/chooser-document.js`, cleanup on close and rejection of
+stale events before showing fresh matches. Only the worker holds a native
+channel across openings. Check `apps/extension/src/paired.js` for same-document
+ownership, pairing revalidation and expiry at five seconds since dispatch.
+Focus must share a pending handshake and recheck the stored pairing. Once a
+lookup or fill claims the connection, only a prepared or published page or a
+successful fill allows retention. Verify that
+in-flight cancellation, errors and document invalidation close the channel,
+and that a delayed disconnect cannot invalidate a replacement channel.
+Large lookups expose only matched IDs and quality until the profile ranks
+the directory. The daemon observes requested IDs in ranked page order.
+Verify that a `login_page` request cannot read labels by ID outside the
+current scope or matching site. Verify that pending pages cannot replace
+an active row or publish after cancellation. The paired extension is trusted to
 observe browser document identity and require an actual chooser gesture. Passwords,
 TOTP values, page URLs and query results never enter extension storage. The
 versioned client signing seed/server pin and bounded opaque successful-fill MRU

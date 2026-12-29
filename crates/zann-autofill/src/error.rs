@@ -12,8 +12,12 @@ pub enum AutofillError {
     Url(#[source] url::ParseError),
     #[error("autofill requires an HTTP(S) URL without credentials or ambiguous syntax")]
     UrlPolicy,
-    #[error("invalid website list or website count exceeds the limit")]
+    #[error("invalid website list")]
     Websites,
+    #[error("login regular expression budget exceeded")]
+    RegexBudget,
+    #[error("website origin already listed")]
+    DuplicateOrigin,
     #[error("invalid login match rules")]
     Rules(#[source] serde_json::Error),
     #[error("invalid match-rules field kind or size")]

@@ -5,8 +5,25 @@ use zann_core::secrets::{FieldKind, FieldValue};
 use crate::AutofillError;
 
 const MAX_RULE_BYTES: usize = 4096;
+pub(crate) const REGEX_ENGINE_BYTES: usize = 256 * 1024;
+const LOGIN_REGEX_BYTES: usize = 4 * 1024 * 1024;
 
-/// These five modes are the sole catalogue used by presentation adapters.
+/// Reserve the full per-expression allowance in each of two independent
+/// budgets (compiled size and DFA cache) before compiling any pattern.
+/// Short source text alone cannot predict the cost of a compiled expression.
+pub fn check_regex_budget(modes: impl IntoIterator<Item = MatchMode>) -> Result<(), AutofillError> {
+    let mut remaining = LOGIN_REGEX_BYTES;
+    for mode in modes {
+        if mode == MatchMode::Regex {
+            remaining = remaining
+                .checked_sub(REGEX_ENGINE_BYTES)
+                .ok_or(AutofillError::RegexBudget)?;
+        }
+    }
+    Ok(())
+}
+
+/// These modes are the sole catalogue used by presentation adapters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MatchMode {
@@ -14,15 +31,17 @@ pub enum MatchMode {
     Host,
     Exact,
     Regex,
+    Sso,
     Never,
 }
 
 impl MatchMode {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Host,
         Self::RegistrableDomain,
         Self::Exact,
         Self::Regex,
+        Self::Sso,
         Self::Never,
     ];
 
@@ -32,6 +51,7 @@ impl MatchMode {
             Self::Host => "autofill.host",
             Self::Exact => "autofill.exact",
             Self::Regex => "autofill.regex",
+            Self::Sso => "autofill.sso",
             Self::Never => "autofill.never",
         }
     }
@@ -47,6 +67,7 @@ pub enum MatchRules {
     Regex {
         pattern: String,
     },
+    Sso,
     Never,
 }
 
@@ -110,8 +131,13 @@ impl MatchRules {
             Self::Host => MatchMode::Host,
             Self::Exact => MatchMode::Exact,
             Self::Regex { .. } => MatchMode::Regex,
+            Self::Sso => MatchMode::Sso,
             Self::Never => MatchMode::Never,
         }
+    }
+
+    pub fn blocks_origin(&self) -> bool {
+        matches!(self, Self::Sso | Self::Never)
     }
 
     pub fn pattern(&self) -> &str {
@@ -127,32 +153,33 @@ impl MatchRules {
             MatchMode::Host => Self::Host,
             MatchMode::Exact => Self::Exact,
             MatchMode::Regex => Self::Regex { pattern },
+            MatchMode::Sso => Self::Sso,
             MatchMode::Never => Self::Never,
         }
     }
 
     pub fn validate(&self) -> Result<(), AutofillError> {
-        self.compile_regex().map(|_| ())
-    }
-
-    pub(crate) fn compile_regex(&self) -> Result<Option<Regex>, AutofillError> {
-        let Self::Regex { pattern } = self else {
-            return Ok(None);
-        };
-        if pattern.is_empty() || pattern.len() > 2048 {
-            return Err(AutofillError::RegexSize);
+        if let Self::Regex { pattern } = self {
+            compile_regex(pattern)?;
         }
-        let compile = |source: &str| {
-            RegexBuilder::new(source)
-                .size_limit(256 * 1024)
-                .dfa_size_limit(256 * 1024)
-                .nest_limit(32)
-                .build()
-                .map_err(AutofillError::Regex)
-        };
-        // Validate standalone syntax first: unmatched parentheses must not
-        // escape the wrapper and turn the anchors into a different alternation.
-        compile(pattern)?;
-        compile(&format!(r"\A(?:{pattern})\z")).map(Some)
+        Ok(())
     }
+}
+
+pub(crate) fn compile_regex(pattern: &str) -> Result<Regex, AutofillError> {
+    if pattern.is_empty() || pattern.len() > 2048 {
+        return Err(AutofillError::RegexSize);
+    }
+    let compile = |source: &str| {
+        RegexBuilder::new(source)
+            .size_limit(REGEX_ENGINE_BYTES)
+            .dfa_size_limit(REGEX_ENGINE_BYTES)
+            .nest_limit(32)
+            .build()
+            .map_err(AutofillError::Regex)
+    };
+    // Validate standalone syntax first: unmatched parentheses must not
+    // escape the wrapper and turn the anchors into a different alternation.
+    compile(pattern)?;
+    compile(&format!(r"\A(?:{pattern})\z"))
 }

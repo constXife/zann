@@ -17,11 +17,16 @@ function unchanged(current, expected) {
     throw new Error('Connection changed in another popup. Reopen this popup.');
   }
 }
+// Speculative inline work must never create or replace a pairing identity.
+export function existingIdentity(chrome, locks) {
+  return loadIdentity(chrome, null, locks);
+}
 export async function loadIdentity(chrome, createIdentity, locks) {
   await restricted(chrome);
   return locks.request(lockName, async () => {
     const { identity } = await chrome.storage.local.get('identity');
     if (identity !== undefined) return validate(identity);
+    if (createIdentity === null) return null;
     const fresh = { version: 1, seed: createIdentity(), server: null };
     validate(fresh); await chrome.storage.local.set({ identity: fresh });
     return fresh;

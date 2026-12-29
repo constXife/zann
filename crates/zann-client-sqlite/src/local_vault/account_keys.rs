@@ -61,7 +61,7 @@ impl LocalVault {
         *self.storage_id.lock().expect("lock poisoned") = Some(id);
         *self.vault_id.lock().expect("lock poisoned") = vault;
         self.item_reads.cancel_all();
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(true)
     }
 
@@ -183,7 +183,7 @@ impl LocalVault {
         *self.storage_id.lock().expect("lock poisoned") = Some(id);
         *self.vault_id.lock().expect("lock poisoned") = vault;
         self.item_reads.cancel_all();
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(VaultStatus { unlocked: true })
     }
 

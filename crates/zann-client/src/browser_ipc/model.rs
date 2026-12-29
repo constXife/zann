@@ -74,3 +74,25 @@ impl CapturedLogin {
         Ok(())
     }
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkChoice {
+    pub path: String,
+    pub ticket: String,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebsiteSignIn {
+    Password,
+    Sso,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkOutcome {
+    Linked,
+    AlreadyListed,
+    ItemTooLarge,
+}

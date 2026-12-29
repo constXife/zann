@@ -25,7 +25,7 @@ final class ItemEditorModel: ObservableObject, Identifiable {
     @Published var folder: String
     @Published private(set) var typeID: String
     @Published private(set) var fields: [DraftFieldFfi]
-    @Published private(set) var websites: LoginWebsitesFfi?
+    @Published private(set) var websites: [LoginWebsiteFfi]?
     @Published private(set) var busy = false
     /// The draft error's translation key, or a core error's own message.
     @Published private(set) var error: EditorError?
@@ -56,7 +56,7 @@ final class ItemEditorModel: ObservableObject, Identifiable {
 
     var additionalFieldIndices: [Int] {
         var managed = Set(mainFieldIndices)
-        for site in websites?.sites ?? [] {
+        for site in websites ?? [] {
             managed.insert(Int(site.urlIndex))
             if let index = site.rulesIndex { managed.insert(Int(index)) }
         }
@@ -96,8 +96,8 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         apply { try draft.setLoginMatchRules(slot: UInt32(slot), mode: mode, pattern: pattern) }
     }
 
-    func addWebsite() {
-        apply { try draft.addWebsite() }
+    func addWebsite(_ mode: MatchModeFfi) {
+        apply { try draft.addWebsite(mode: mode) }
     }
 
     func removeWebsite(_ slot: Int) {

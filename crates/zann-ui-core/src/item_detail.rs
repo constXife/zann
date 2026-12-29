@@ -28,6 +28,7 @@ pub struct ItemDetailField {
     /// An explicitly typed, unmasked HTTP(S) website without embedded credentials.
     /// Opening it is a separate, user-invoked platform action.
     pub website_url: Option<String>,
+    pub sign_in_label: Option<&'static str>,
 }
 
 impl fmt::Debug for ItemDetailField {
@@ -70,6 +71,7 @@ pub fn project_history_payload(
 pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailField> {
     let registry = zann_core::item_types();
     let type_id = payload.type_id.as_str();
+    let sign_in = login_labels(&payload);
     let mut fields: Vec<_> = std::mem::take(&mut payload.fields)
         .into_iter()
         .filter(|(key, _)| zann_core::item_policy::ceremony_field_visible(&payload.type_id, key))
@@ -88,6 +90,7 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
             let format = crate::field_format::format_for(type_id, &key, field.kind);
             Some(ItemDetailField {
                 label_key: label.to_owned(),
+                sign_in_label: sign_in.get(&key).copied(),
                 key,
                 value: std::mem::take(&mut field.value),
                 masked,
@@ -103,6 +106,43 @@ pub fn project_payload_fields(mut payload: EncryptedPayload) -> Vec<ItemDetailFi
 
     fields.sort_by(|left, right| registry.compare_field_keys(type_id, &left.key, &right.key));
     fields
+}
+
+/// A portal is explicitly marked SSO. Never-fill alone says nothing about
+/// how a user signs in. A blocked origin also overrides sibling password rows.
+fn login_labels(payload: &EncryptedPayload) -> std::collections::BTreeMap<String, &'static str> {
+    use zann_autofill::{login_websites, website_keys, MatchRules, SiteUrl};
+    let mut labels = std::collections::BTreeMap::new();
+    if payload.type_id != "login" {
+        return labels;
+    }
+    let Ok(sites) = login_websites(payload.fields.iter().map(|(k, v)| (k.as_str(), v))) else {
+        return labels;
+    };
+    let origins: Vec<_> = sites
+        .iter()
+        .map(|site| SiteUrl::parse(&site.url.value).map(|url| url.origin()))
+        .collect();
+    let blocked: std::collections::HashSet<_> = sites
+        .iter()
+        .zip(&origins)
+        .filter(|(site, _)| site.rules.blocks_origin())
+        .filter_map(|(_, origin)| origin.as_ref().ok())
+        .collect();
+    for (index, site) in sites.iter().enumerate() {
+        let Ok(origin) = &origins[index] else {
+            continue;
+        };
+        let label = if site.rules == MatchRules::Sso {
+            "autofill.viaSso"
+        } else if blocked.contains(origin) {
+            "autofill.noFill"
+        } else {
+            "autofill.byPassword"
+        };
+        labels.insert(website_keys(index).0, label);
+    }
+    labels
 }
 
 fn website_url(value: &str) -> Option<String> {

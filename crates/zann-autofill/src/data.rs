@@ -12,7 +12,7 @@ pub(crate) fn suffixes() -> &'static List {
     })
 }
 
-pub(crate) fn equivalent(a: &str, b: &str) -> bool {
+pub(crate) fn equivalents(domain: &str) -> impl Iterator<Item = &'static str> + '_ {
     static GROUPS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
     GROUPS
         .get_or_init(|| {
@@ -20,7 +20,10 @@ pub(crate) fn equivalent(a: &str, b: &str) -> bool {
                 .expect("digest-pinned equivalences must parse")
         })
         .iter()
-        .any(|group| group.iter().any(|d| d == a) && group.iter().any(|d| d == b))
+        .filter(move |group| group.iter().any(|d| d == domain))
+        .flatten()
+        .map(String::as_str)
+        .filter(move |&other| other != domain)
 }
 
 pub(crate) fn local_host(site: &SiteUrl) -> bool {

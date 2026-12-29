@@ -21,6 +21,10 @@ async fn every_pinned_connection_rejects_writes_after_logical_identity_rotation(
     let pinned = zann_db::open_existing_sqlite_with_max(&path, 2)
         .await
         .expect("pinned");
+    let watch = zann_db::SqliteChangeWatch::arm(&pinned)
+        .await
+        .expect("watch");
+    assert!(!watch.changed().expect("quiet"));
     let mut first = pinned
         .pool()
         .acquire()
@@ -31,6 +35,7 @@ async fn every_pinned_connection_rejects_writes_after_logical_identity_rotation(
         .execute(&maintenance)
         .await
         .expect("explicit maintenance");
+    assert!(watch.changed().expect("identity change"));
     for table in [
         "storages",
         "local_vaults",
@@ -82,4 +87,52 @@ async fn every_pinned_connection_rejects_writes_after_logical_identity_rotation(
     .await
     .expect("persistent schema");
     assert_eq!(triggers, 0);
+}
+
+#[tokio::test]
+async fn a_new_watch_waits_for_an_existing_writer_and_observes_following_commits() {
+    use std::time::Duration;
+    use zann_db::SqliteChangeWatch;
+
+    let dir = tempfile::tempdir().expect("root");
+    let root = dir.path().canonicalize().expect("canonical path");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
+            .expect("private root");
+    }
+    let path = root.join("watch.sqlite");
+    let writer = zann_db::connect_sqlite_path(&path).await.expect("writer");
+    zann_db::migrate_local(&writer).await.expect("migrate");
+    let reader = zann_db::open_existing_sqlite(&path).await.expect("reader");
+    let mut tx = writer
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .expect("writer reservation");
+    query("INSERT INTO metadata(key,value) VALUES ('watch','first')")
+        .execute(&mut *tx)
+        .await
+        .expect("write");
+    let arm = SqliteChangeWatch::arm(&reader);
+    tokio::pin!(arm);
+    assert!(tokio::time::timeout(Duration::from_millis(30), &mut arm)
+        .await
+        .is_err());
+    tx.commit().await.expect("publish");
+    let watch = arm.await.expect("arm after commit");
+    let value: String = query_scalar("SELECT value FROM metadata WHERE key='watch'")
+        .fetch_one(reader.pool())
+        .await
+        .expect("read");
+    assert_eq!(value, "first");
+    query("UPDATE metadata SET value='second' WHERE key='watch'")
+        .execute(&writer)
+        .await
+        .expect("next commit");
+    tokio::time::timeout(Duration::from_secs(1), watch.wait())
+        .await
+        .expect("notification")
+        .expect("watch");
+    assert!(watch.changed().expect("committed change"));
 }

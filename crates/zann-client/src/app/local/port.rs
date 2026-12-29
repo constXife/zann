@@ -28,10 +28,30 @@ pub trait LocalVaultService: Send + Sync {
         captures: std::collections::BTreeMap<String, Option<String>>,
         sink: &mut dyn FnMut(std::collections::BTreeMap<String, String>) -> LocalResult<()>,
     ) -> LocalResult<()>;
-    fn browser_query(
+    fn browser_find_logins(
         &self,
         context: BrowserContext,
-        cursor: Option<BrowserCursor>,
+        search: String,
+        sink: &mut dyn FnMut(LinkTargets) -> LocalResult<()>,
+    ) -> LocalResult<()>;
+    fn browser_link_website(
+        &self,
+        context: BrowserContext,
+        scope: BrowserScope,
+        target: LinkTarget,
+        mode: WebsiteSignIn,
+        sink: &mut dyn FnMut(LinkOutcome) -> LocalResult<()>,
+    ) -> LocalResult<()>;
+    fn browser_login_revision(
+        &self,
+        revision: &str,
+        observer: Option<std::sync::Weak<LoginInvalidation>>,
+        sink: &mut dyn FnMut(bool) -> LocalResult<()>,
+    ) -> LocalResult<()>;
+    fn browser_lookup(
+        &self,
+        context: BrowserContext,
+        lookup: BrowserLookup,
         sink: &mut dyn FnMut(BrowserMatches) -> LocalResult<()>,
     ) -> LocalResult<()>;
     /// Only a matching, current, non-deleted login reaches this trusted sink.

@@ -1,7 +1,7 @@
 //! Shared edits on complete website pairs. Field metadata stays with its URL.
 use super::{DraftError, DraftField, FieldKind, FieldValue, ItemDraft};
-use zann_autofill::{login_websites, website_keys, AutofillError, SiteUrl};
-pub use zann_autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY, MAX_WEBSITES};
+use zann_autofill::{check_regex_budget, login_websites, website_keys, SiteUrl};
+pub use zann_autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY};
 
 impl ItemDraft {
     pub fn login_websites(&self) -> Result<Vec<Website<'_>>, DraftError> {
@@ -12,10 +12,13 @@ impl ItemDraft {
             .map_err(DraftError::Autofill)
     }
 
-    pub fn add_website(&mut self) -> Result<(), DraftError> {
-        let slot = self.login_websites()?.len();
-        if slot >= MAX_WEBSITES {
-            return Err(DraftError::Autofill(AutofillError::Websites));
+    pub fn add_website(&mut self, mode: MatchMode) -> Result<(), DraftError> {
+        let sites = self.login_websites()?;
+        let slot = sites.len();
+        let rules = MatchRules::with_mode(mode, String::new());
+        if mode == MatchMode::Regex {
+            check_regex_budget(sites.iter().map(|site| site.rules.mode()).chain([mode]))
+                .map_err(DraftError::Autofill)?;
         }
         let (key, rules_key) = website_keys(slot);
         self.fields.push(DraftField {
@@ -26,10 +29,10 @@ impl ItemDraft {
                 meta: None,
             },
         });
-        if slot > 0 {
+        if slot > 0 || rules != MatchRules::default() {
             self.fields.push(DraftField {
                 key: rules_key,
-                value: MatchRules::default().field(),
+                value: rules.field(),
             });
         }
         Ok(())
@@ -66,6 +69,15 @@ impl ItemDraft {
     ) -> Result<(), DraftError> {
         let sites = self.login_websites()?;
         let site = sites.get(slot).ok_or(DraftError::FieldKey)?;
+        if rules.mode() == MatchMode::Regex && site.rules.mode() != MatchMode::Regex {
+            check_regex_budget(
+                sites
+                    .iter()
+                    .map(|site| site.rules.mode())
+                    .chain([MatchMode::Regex]),
+            )
+            .map_err(DraftError::Autofill)?;
+        }
         let value = rules.field();
         MatchRules::from_field(Some(&value)).map_err(DraftError::Autofill)?;
         if let Some(index) = site.rules_index {

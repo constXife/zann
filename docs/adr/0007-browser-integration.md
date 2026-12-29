@@ -400,7 +400,12 @@ checks that the page has its native passkey provider.
   from Chrome grants; no copied allowlist or credentials enter storage.
   Grant/revoke handling lives in the worker so Chrome consent may close the
   toolbar safely; activation installs in already-open granted documents.
-- Only granted top documents install the packaged isolated adapter. Focus or
+- Only granted top documents install the packaged isolated adapter. Detection
+  of a visible password or OTP input can preload one hidden, inert extension
+  iframe and its WASM without a selection. For login and OTP fields, a paired
+  profile may disclose the site to the local daemon and prepare one page of
+  public metadata and icons in the admitted, inert frame. No field values
+  are read. Focus or
   its key button opens an extension-origin iframe anchored above/below the
   field. The page cannot read chooser contents; closed shadow encapsulates
   layout only. No window `message` listener or external runtime handler exists.
@@ -409,8 +414,18 @@ checks that the page has its native passkey provider.
   plus runtime iframe document identity and browser-read-only ancestor origins.
   Chrome does not expose extension subframes through `webNavigation`. It rechecks the
   current active document and grant around search and before injection.
-  Capabilities expire with the chooser (60 seconds maximum); they are transient
-  document associations, not durable operation permits or recovery records.
+  The initial capability is consumed when the document's iframe port binds.
+  A hidden, inert iframe can reuse this port within the same top document.
+  Each opening gets a fresh random challenge, ancestor verification and
+  message listener. Its authority expires on close or after 60 seconds.
+  An opening can consume an in-memory page after an authenticated index
+  revision check. Closing discards field authority, generated values and
+  filter state. While the observer is live, the worker can retain loaded
+  metadata and icons in memory and reorder them on MRU changes. The worker
+  may hold one request channel per active document with a five-second idle limit.
+  A separate passive subscription invalidates the page on disconnect.
+  It cannot carry further operations and never sends keepalive traffic.
+  Cancellation of unfinished work, errors and document invalidation close it.
 - Native matching/search/crypto and the bounded DOM adapter are reused. Each
   surface keeps independent field references so an inline focus cannot replace
   toolbar capture's selection. Results are metadata only. Trusted clicks or
@@ -463,8 +478,13 @@ scope limitations, not untracked migration shims.
 
 The user performs one enable click and Chrome consent per host, then chooses an
 account at the field. There is no per-login native approval or second vault.
-Search uses its existing bounded native pages; fill establishes one fresh local
-Noise connection before dispatch. Registrations reconcile idempotently without
+Search uses its existing bounded native pages. The worker can start lookup
+at form detection. Field verification and a fresh opening challenge gate
+visibility and interaction. Later lookups and fills recheck pairing identity and
+reuse the document's Noise channel within the five-second idle timeout.
+The daemon and WASM share the timeout in `zann-client::browser_ipc`.
+A fresh gesture after idle expiry can establish a new channel
+before dispatch. Registrations reconcile idempotently without
 recovery commands, central host source lists or a global development resource.
 Disposable fixtures use independent roots/profiles; real Chrome site consent is
 a manual test. Regression evidence covers original toolbar fill/save/generation,
@@ -715,10 +735,9 @@ receive an icon already saved by another device on the same account.
 Alignment: reuse native query bounds, matcher quality/MRU ranking, prepared text
 filter, worker admission and checked DOM insertion. The justified presentation
 edge dependency keeps native domain code free of UI logic; no MIG exception is
-expanded. Costs are one WASM presentation model per active list and full bounded
-metadata collection before search, not progressive native streaming. This leaves
-initial query latency governed by the existing 30-second bound; virtualization
-addresses DOM size and navigation. No recovery command, persisted filter,
+expanded. One WASM presentation model per active list supports incremental
+filtering. The progressive lookup contract below supersedes the original
+requirement to wait for every public label. No recovery command, persisted filter,
 cryptographic format change or cross-device metadata writer is added.
 
 Verification for filtered virtual lists:
@@ -743,3 +762,23 @@ metadata. Its existing atomic item/history/pending transaction remains the only
 creation owner; browser-specific transaction helpers are removed. The bounded
 login projection includes metadata and the search index uses migration 0006,
 after the existing item-metadata migration. Retired Tauri paths stay removed.
+
+
+## Implementation contract — progressive ranked login pages
+
+The two browser surfaces share a single Rust search flow. The in-memory
+native index supplies a directory of matched IDs and quality for large
+searches. A snapshot of local successful fills establishes global order
+before any labels are published. Small lookups return labels directly.
+The daemon learns the order of requested IDs for that site. The profile
+keeps the usage record and unrelated IDs local.
+
+The browser requests up to 32 ranked labels at a time. The vault rechecks
+scope and match eligibility for each page. Rust rejects unexpected IDs,
+quality changes, repeated keys and invalid continuations. Each successful
+page extends the filtered view without moving earlier rows. An explicit
+fill takes priority over subsequent requests and still reads the current
+record. Closing discards pending work. Each icon exchange consumes the
+preceding page grant. Errors invalidate partial lists. The directory adds
+one bounded scan per 1024 candidates and extra IPC for large searches.
+The release benchmark measures first paint and final list completion separately.
