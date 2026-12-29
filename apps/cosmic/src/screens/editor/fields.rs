@@ -1,7 +1,7 @@
 //! Native field controls keep the value on its own full-width row.
 use super::*;
 use zann_core::FieldSection;
-use zann_ui_core::field_format::{card_network, validate_field, FieldFormat};
+use zann_ui_core::field_format::{validate_field, FieldFormat};
 
 pub(super) fn field_row<'a>(
     index: usize,
@@ -24,38 +24,38 @@ pub(super) fn field_row<'a>(
         .map(t)
         .unwrap_or_else(|| t("create.fieldValuePlaceholder"));
 
-    let value: Element<'_, Message> = if field.masked_for(type_id) {
-        widget::text_input::secure_input(
-            placeholder,
-            &field.value.value,
-            Some(Message::ToggleReveal(index)),
-            !revealed,
-        )
-        .on_input(move |value| Message::FieldValue(index, value))
-        .width(Length::Fill)
-        .into()
-    } else if let Some(content) = multiline {
-        widget::text_editor(content)
-            .on_action(move |action| Message::Multiline(index, action))
-            .height(Length::Fixed(120.0))
-            .into()
-    } else {
-        widget::text_input::text_input(placeholder, &field.value.value)
+    let value: Element<'_, Message> =
+        if format == FieldFormat::CardNetwork && !field.masked_for(type_id) {
+            crate::screens::card_network::picker(&field.value.value, move |value| {
+                Message::FieldValue(index, value)
+            })
+        } else if field.masked_for(type_id) {
+            widget::text_input::secure_input(
+                placeholder,
+                &field.value.value,
+                Some(Message::ToggleReveal(index)),
+                !revealed,
+            )
             .on_input(move |value| Message::FieldValue(index, value))
             .width(Length::Fill)
             .into()
-    };
+        } else if let Some(content) = multiline {
+            widget::text_editor(content)
+                .on_action(move |action| Message::Multiline(index, action))
+                .height(Length::Fixed(120.0))
+                .into()
+        } else {
+            widget::text_input::text_input(placeholder, &field.value.value)
+                .on_input(move |value| Message::FieldValue(index, value))
+                .width(Length::Fill)
+                .into()
+        };
 
     let header: Element<'_, Message> = if let Some(label) = schema_label {
         let mut row = widget::row::with_capacity(3)
             .push(widget::container(widget::text::caption(label)).width(Length::Fill))
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
-        if format == FieldFormat::CardNumber && (!field.masked_for(type_id) || revealed) {
-            if let Some(network) = card_network(&field.value.value) {
-                row = row.push(crate::screens::card_network::mark(network));
-            }
-        }
         if !is_main_field {
             row = row.push(
                 widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))

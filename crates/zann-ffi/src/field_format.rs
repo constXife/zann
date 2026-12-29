@@ -1,8 +1,8 @@
 //! Semantic field formatting, input hints, and pure soft validation over UniFFI.
 
 use zann_ui_core::field_format::{
-    card_network, copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core,
-    validate_field, CardNetwork, FieldFormat, InputHint, ScannedCard,
+    copy_value, format_for_display, parse_scanned_card as parse_scanned_card_core, validate_field,
+    CardNetwork, FieldFormat, InputHint, ScannedCard,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
@@ -12,6 +12,7 @@ pub enum FieldFormatFfi {
     Token,
     OpaqueSecret,
     CardNumber,
+    CardNetwork,
     CardExpiry,
     CardCvv,
     CardPin,
@@ -30,6 +31,7 @@ impl From<FieldFormat> for FieldFormatFfi {
             FieldFormat::Token => Self::Token,
             FieldFormat::OpaqueSecret => Self::OpaqueSecret,
             FieldFormat::CardNumber => Self::CardNumber,
+            FieldFormat::CardNetwork => Self::CardNetwork,
             FieldFormat::CardExpiry => Self::CardExpiry,
             FieldFormat::CardCvv => Self::CardCvv,
             FieldFormat::CardPin => Self::CardPin,
@@ -50,6 +52,7 @@ impl From<FieldFormatFfi> for FieldFormat {
             FieldFormatFfi::Token => Self::Token,
             FieldFormatFfi::OpaqueSecret => Self::OpaqueSecret,
             FieldFormatFfi::CardNumber => Self::CardNumber,
+            FieldFormatFfi::CardNetwork => Self::CardNetwork,
             FieldFormatFfi::CardExpiry => Self::CardExpiry,
             FieldFormatFfi::CardCvv => Self::CardCvv,
             FieldFormatFfi::CardPin => Self::CardPin,
@@ -95,7 +98,7 @@ pub fn format_field_copy(format: FieldFormatFfi, value: String) -> String {
     copy_value(format.into(), &value).into_owned()
 }
 
-/// A payment network whose mark clients show next to a card number.
+/// A payment network a card's owner can mark it with.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum CardNetworkFfi {
     Visa,
@@ -111,13 +114,37 @@ impl From<CardNetwork> for CardNetworkFfi {
     }
 }
 
-/// The network of a card number field; `None` for other formats and for
-/// networks without a mark. Never leaves the device.
+impl From<CardNetworkFfi> for CardNetwork {
+    fn from(network: CardNetworkFfi) -> Self {
+        match network {
+            CardNetworkFfi::Visa => Self::Visa,
+            CardNetworkFfi::Mastercard => Self::Mastercard,
+        }
+    }
+}
+
+/// Every network a card can be marked with, in the order pickers list them.
 #[uniffi::export]
-pub fn field_card_network(format: FieldFormatFfi, value: String) -> Option<CardNetworkFfi> {
-    matches!(format, FieldFormatFfi::CardNumber)
-        .then(|| card_network(&value).map(Into::into))
-        .flatten()
+pub fn card_networks() -> Vec<CardNetworkFfi> {
+    CardNetwork::ALL.into_iter().map(Into::into).collect()
+}
+
+/// The network a `card_network` field value names; `None` when unset.
+#[uniffi::export]
+pub fn card_network_from_value(value: String) -> Option<CardNetworkFfi> {
+    CardNetwork::from_stored(&value).map(Into::into)
+}
+
+/// The value a `card_network` field stores for `network`.
+#[uniffi::export]
+pub fn card_network_value(network: CardNetworkFfi) -> String {
+    CardNetwork::from(network).as_str().to_owned()
+}
+
+/// The network's own name, the same in every language.
+#[uniffi::export]
+pub fn card_network_name(network: CardNetworkFfi) -> String {
+    CardNetwork::from(network).name().to_owned()
 }
 
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]

@@ -48,6 +48,8 @@ pub struct ItemSummary {
     /// who or where the item is for, then its folder.
     pub caption: Option<String>,
     pub favicon_rgba: Option<Vec<u8>>,
+    /// The payment network a card's owner chose, for the list icon.
+    pub card_network: Option<crate::field_format::CardNetworkFfi>,
     pub deleted: bool,
 }
 

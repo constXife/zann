@@ -49,6 +49,8 @@ pub enum FieldFormat {
     Token,
     OpaqueSecret,
     CardNumber,
+    /// The card's payment network, as `CardNetwork::as_str` stores it.
+    CardNetwork,
     CardExpiry,
     CardCvv,
     CardPin,

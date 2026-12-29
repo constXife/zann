@@ -54,6 +54,7 @@ impl LocalVault {
                     subtitle: item.subtitle,
                     search_match: item.search_match,
                     favicon_rgba: item.favicon_rgba,
+                    card_network: item.card_network,
                     deleted: item.deleted_at.is_some(),
                 })
                 .collect(),

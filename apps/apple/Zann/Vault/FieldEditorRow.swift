@@ -19,11 +19,7 @@ struct FieldEditorRow: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 8) {
             if let label {
-                HStack {
-                    Text(label).foregroundStyle(.secondary)
-                    Spacer()
-                    networkMark
-                }
+                Text(label).foregroundStyle(.secondary)
             } else {
                 HStack {
                     TextField(strings("create.fieldKeyPlaceholder"), text: $key)
@@ -80,7 +76,6 @@ struct FieldEditorRow: View {
                 }
                 valueEditor
                     .accessibilityLabel(label ?? strings("create.valueLabel"))
-                networkMark
                 Button(action: onToggleReveal) {
                     Image(systemName: revealed ? "eye.slash" : "eye")
                 }
@@ -137,6 +132,9 @@ struct FieldEditorRow: View {
             SecureField(placeholder, text: $value)
                 .textFieldStyle(.roundedBorder)
                 .font(.body.monospaced())
+        } else if field.format == .cardNetwork {
+            CardNetworkPicker(value: $value, strings: strings)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else if field.multiline {
             TextEditor(text: $value)
                 .font(.body)
@@ -155,13 +153,6 @@ struct FieldEditorRow: View {
             }
                 .textFieldStyle(.roundedBorder)
                 .font(field.masked ? .body.monospaced() : .body)
-        }
-    }
-
-    @ViewBuilder private var networkMark: some View {
-        if !field.masked || revealed,
-           let network = fieldCardNetwork(format: field.format, value: value) {
-            CardNetworkMark(network: network)
         }
     }
 
