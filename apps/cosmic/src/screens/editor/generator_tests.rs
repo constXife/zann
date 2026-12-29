@@ -98,7 +98,11 @@ fn escape_closes_generator_before_requesting_explicit_discard() {
     assert!(state.confirming);
     assert!(matches!(state.update(Message::Submit), Outcome::None));
     assert!(matches!(state.update(Message::Cancel), Outcome::None));
-    assert_eq!(state.draft.path, "test");
+    assert_eq!(state.name, "test");
+    let SaveRequest::Create(request) = state.save_request().expect("preserved draft") else {
+        panic!("expected a create request");
+    };
+    assert_eq!(request.path, "test");
     assert!(state.can_submit());
     state.update(Message::Cancel);
     assert!(matches!(state.update(Message::Discard), Outcome::Cancel));

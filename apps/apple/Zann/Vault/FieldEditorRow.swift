@@ -159,7 +159,8 @@ struct FieldEditorRow: View {
     }
 
     @ViewBuilder private var networkMark: some View {
-        if let network = fieldCardNetwork(format: field.format, value: value) {
+        if !field.masked || revealed,
+           let network = fieldCardNetwork(format: field.format, value: value) {
             CardNetworkMark(network: network)
         }
     }

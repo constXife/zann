@@ -51,7 +51,7 @@ pub(super) fn field_row<'a>(
             .push(widget::container(widget::text::caption(label)).width(Length::Fill))
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
-        if format == FieldFormat::CardNumber {
+        if format == FieldFormat::CardNumber && (!field.masked_for(type_id) || revealed) {
             if let Some(network) = card_network(&field.value.value) {
                 row = row.push(crate::screens::card_network::mark(network));
             }
