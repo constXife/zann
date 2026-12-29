@@ -1,4 +1,5 @@
 import { pageFields } from './fields.js';
+import { siteAccess } from './sites.js';
 
 // UI-facing page failures retain their original cause for diagnostics.
 export class PageError extends Error {
@@ -9,10 +10,19 @@ export class PageError extends Error {
 export class BrowserPage {
   constructor(chrome, checkedContext, tabId) { this.chrome = chrome; this.checkedContext = checkedContext; this.tabId = tabId; }
   async frames() {
-    const tab = this.tabId === undefined ? (await this.chrome.tabs.query({ active: true, currentWindow: true }))[0] : await this.chrome.tabs.get(this.tabId);
-    if (!Number.isInteger(tab?.id)) throw new PageError('Open a secure website to find and fill your logins.');
-    if (this.tabId !== undefined && !tab.active) throw new Error('Website is not active.');
-    const frames = await this.chrome.webNavigation.getAllFrames({ tabId: tab.id });
+    const { tabs, webNavigation } = this.chrome;
+    let tab, frames;
+    if (this.tabId === undefined) {
+      [tab] = await tabs.query({ active: true, currentWindow: true });
+      if (!Number.isInteger(tab?.id)) throw new PageError('Open a secure website to find and fill your logins.');
+      frames = await webNavigation.getAllFrames({ tabId: tab.id });
+    } else {
+      // With a sender-bound tab, neither Chrome read depends on the other.
+      [tab, frames] = await Promise.all([
+        tabs.get(this.tabId), webNavigation.getAllFrames({ tabId: this.tabId })
+      ]);
+      if (tab?.id !== this.tabId || !tab.active) throw new Error('Website is not active.');
+    }
     const top = frames?.find(frame => frame.frameId === 0);
     if (!top?.documentId || top.errorOccurred) throw new PageError('This page hasn’t loaded. Open a working sign-in page, then try again.');
     // Admission stays in Rust. An ineligible frame is shown as unavailable when selected.
@@ -34,6 +44,12 @@ export class BrowserPage {
       throw new PageError('Page changed. Refresh before continuing.');
     }
   }
+  async assertInlineAccess(target) {
+    const [, access] = await Promise.all([
+      this.assertCurrent(target), siteAccess(this.chrome, target.top.url)
+    ]);
+    if (!access.suggestions) throw new Error('Site permission was removed.');
+  }
   watch(target, invalidate) {
     const navigations = [this.chrome.webNavigation.onBeforeNavigate, this.chrome.webNavigation.onCommitted,
       this.chrome.webNavigation.onHistoryStateUpdated, this.chrome.webNavigation.onReferenceFragmentUpdated];
@@ -49,7 +65,8 @@ export class BrowserPage {
     };
   }
   async fields(target, operation, args = {}) {
-    await this.assertCurrent(target);
+    if (args.namespace === 'inline') await this.assertInlineAccess(target);
+    else await this.assertCurrent(target);
     let results;
     try { results = await this.chrome.scripting.executeScript({
       target: { tabId: target.tabId, documentIds: [target.frame.documentId] },

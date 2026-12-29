@@ -122,7 +122,7 @@ impl LocalVault {
             let _entered = self.runtime.enter();
             self.recovery.lock().expect("recovery lock").take();
         }
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.advance_context();
         self.export_authorization
             .lock()
             .expect("export authorization")
@@ -155,7 +155,7 @@ impl LocalVault {
             zann_client::app::unlock::DeviceUnlock::create(&password).map_err(keyring_error)?;
         self.commit_device_unlock(None, &keyring)?;
         *self.device_key.lock().expect("lock poisoned") = Some(root);
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.advance_context();
         Ok(VaultStatus { unlocked: true })
     }
 
@@ -172,6 +172,7 @@ impl LocalVault {
         let _context = self.context_gate.write().expect("lock poisoned");
         self.check_context_generation(generation)?;
         self.commit_device_unlock(Some(&keyring), &candidate)?;
+        self.start_login_worker();
         Ok(())
     }
 
@@ -211,7 +212,7 @@ impl LocalVault {
         *self.account_keys.lock().expect("lock poisoned") = keys;
         *self.storage_id.lock().expect("lock poisoned") = storage;
         *self.vault_id.lock().expect("lock poisoned") = vault;
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(VaultStatus { unlocked: true })
     }
 }

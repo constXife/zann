@@ -25,10 +25,16 @@ zann-core = { path = "../zann-core", default-features = false }
 zann-crypto = { path = "../zann-crypto" }
 zeroize = "1"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["event", "fs"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Threading"], optional = true }
+
 [features]
 default = []
 postgres = ["dep:sqlx-postgres"]
-sqlite = ["dep:futures-util", "dep:zann-autofill", "dep:same-file", "dep:sqlx-sqlite"]
+sqlite = ["tokio/net", "tokio/sync", "dep:rustix", "dep:windows-sys", "dep:futures-util", "dep:zann-autofill", "dep:same-file", "dep:sqlx-sqlite"]
 postgres-tests = []
 
 [dev-dependencies]

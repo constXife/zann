@@ -1,10 +1,20 @@
 import test from 'node:test';
+import { appendFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { fixture, chooser, closed } from './fixture.mjs';
 
 const titles = () => [...document.querySelectorAll('.match .name')].map(node => node.textContent);
 test('1024 native matches use bounded DOM windows, local filtering and correct deep keyboard selection in both surfaces', { timeout: 90000 }, async () => {
-  const env = await fixture({ matches: 1024 }); const { site, popup } = env;
+  const env = await fixture({ matches: 1024, instrument: directory =>
+    appendFile(directory + '/native.js', `
+      globalThis.lookups = 0;
+      const request = NativeConnection.prototype.request;
+      NativeConnection.prototype.request = function (body) {
+        if (['query', 'login_page', 'site_icons'].includes(body.method)) globalThis.lookups++;
+        return request.call(this, body);
+      };
+    `) });
+  const { site, popup } = env;
   try {
     await popup.locator('#pairing-code').fill(env.info.code); await popup.locator('#pair').click();
     await popup.locator('#login-filter').waitFor();
@@ -42,16 +52,71 @@ test('1024 native matches use bounded DOM windows, local filtering and correct d
       const { syncSites, installInTab } = await import('./sites.js');
       await syncSites(chrome, navigator.locks); await installInTab(chrome, (await chrome.tabs.query({}))[0].id);
     });
-    await site.bringToFront(); await site.locator('[name=username]').click();
+    // Deliberately stall the first favicon fetch. This leaves all later
+    // pages pending and exercises a real fill on the very first ranked page.
+    await env.worker.evaluate(() => {
+      const fetch = globalThis.fetch;
+      globalThis.fetch = async (...args) => {
+        globalThis.fetch = fetch;
+        await new Promise(resolve => { globalThis.releaseIcon = resolve; });
+        return fetch(...args);
+      };
+    });
+    await site.bringToFront();
+    await site.evaluate(() => document.querySelector('form').reset());
+    await site.locator('[name=username]').click();
+    const early = await chooser(site);
+    const top = early.locator('.match').first();
+    await top.waitFor();
+    assert.equal(await top.getAttribute('aria-setsize'), '32');
+    assert.equal(await top.locator('.user').textContent(), lastUsername, 'last row promoted before any subsequent page');
+    await top.click();
+    await closed(site);
+    assert.equal(await site.locator('[name=username]').inputValue(), lastUsername);
+    await env.worker.evaluate(() => globalThis.releaseIcon());
+    await site.evaluate(() => document.activeElement.blur());
+    await site.locator('[name=username]').click();
     const picker = await chooser(site); await picker.locator('#login-filter').waitFor();
     await picker.locator('#login-count').filter({ hasText: '1024' }).waitFor();
     assert.ok(await picker.locator('.match').count() <= 8);
+    const lookups = await env.worker.evaluate(() => globalThis.lookups);
+    assert.ok(lookups > 0);
     await picker.locator('#login-filter').fill('account 0999');
     await picker.locator('#login-count').filter({ hasText: '1 из 1024' }).waitFor();
     assert.deepEqual(await picker.evaluate(titles), ['Account 0999']);
     await picker.locator('#login-filter').press('Enter');
     await closed(site);
     assert.equal(await site.locator('[name=username]').inputValue(), 'person-0999@example.test', 'filtered inline selection maps to the actual native item');
+    const origin = await picker.evaluate(() => performance.timeOrigin);
+    assert.equal(await picker.evaluate(() => {
+      const input = document.querySelector('#login-filter');
+      return document.body.inert && !!document.querySelector('.match:disabled') && !document.querySelector('.match:enabled') &&
+        !input.value && input.disabled && !document.querySelector('#status').textContent;
+    }), true, 'hidden chooser keeps disabled rows and clears its filter and status');
+    await site.evaluate(() => {
+      const search = document.createElement('input');
+      search.type = 'search'; document.body.prepend(search);
+    });
+    await site.locator('input[type=search]').click();
+    assert.equal(await picker.evaluate(() => document.body.inert), true);
+    await site.locator('[name=password]').click();
+    const reopened = await chooser(site);
+    assert.ok(reopened === picker, 'same iframe element');
+    assert.equal(await reopened.evaluate(() => performance.timeOrigin), origin, 'same loaded document');
+    await reopened.locator('#login-count').filter({ hasText: '1024' }).waitFor();
+    assert.equal(await reopened.locator('#login-filter').inputValue(), '');
+    assert.equal(await reopened.locator('.match .name').first().textContent(), 'Account 0999', 'promote deep result after fill');
+    assert.equal(await reopened.locator('.match[aria-selected=true]').getAttribute('aria-posinset'), '1');
+    assert.equal(await reopened.locator('#items').evaluate(element => element.scrollTop), 0);
+    await reopened.locator('#login-filter').press('End');
+    await reopened.locator('#login-filter').press('Escape');
+    await closed(site);
+    await site.locator('[name=otp]').click();
+    await picker.locator('#mode').waitFor({ state: 'visible' });
+    await picker.locator('.match').first().waitFor();
+    assert.equal(await picker.locator('#items').evaluate(element => element.scrollTop), 0);
+    assert.equal(await picker.locator('.match[aria-selected=true]').getAttribute('aria-posinset'), '1');
+    assert.equal(await env.worker.evaluate(() => globalThis.lookups), lookups, 'no new directory, label or icon RPCs after deep fill and Escape');
     assert.deepEqual(env.errors, []);
   } finally { await env.close(); }
 });

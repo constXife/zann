@@ -1,4 +1,4 @@
-use zann_ui_core::item_editor::{MatchMode, MatchRules, MAX_WEBSITES};
+use zann_ui_core::item_editor::{MatchMode, MatchRules};
 
 use super::ItemDraftFfi;
 use crate::CoreResult;
@@ -9,6 +9,7 @@ pub enum MatchModeFfi {
     Host,
     Exact,
     Regex,
+    Sso,
     Never,
 }
 
@@ -19,6 +20,7 @@ impl From<MatchMode> for MatchModeFfi {
             MatchMode::Host => Self::Host,
             MatchMode::Exact => Self::Exact,
             MatchMode::Regex => Self::Regex,
+            MatchMode::Sso => Self::Sso,
             MatchMode::Never => Self::Never,
         }
     }
@@ -31,6 +33,7 @@ impl From<MatchModeFfi> for MatchMode {
             MatchModeFfi::Host => Self::Host,
             MatchModeFfi::Exact => Self::Exact,
             MatchModeFfi::Regex => Self::Regex,
+            MatchModeFfi::Sso => Self::Sso,
             MatchModeFfi::Never => Self::Never,
         }
     }
@@ -67,23 +70,16 @@ impl std::fmt::Debug for LoginWebsiteFfi {
     }
 }
 
-#[derive(uniffi::Record)]
-pub struct LoginWebsitesFfi {
-    pub sites: Vec<LoginWebsiteFfi>,
-    pub can_add: bool,
-}
-
 #[uniffi::export]
 impl ItemDraftFfi {
-    pub fn login_websites(&self) -> CoreResult<Option<LoginWebsitesFfi>> {
+    pub fn login_websites(&self) -> CoreResult<Option<Vec<LoginWebsiteFfi>>> {
         let draft = self.0.lock().expect("lock poisoned");
         if draft.type_id != "login" {
             return Ok(None);
         }
         let websites = draft.login_websites()?;
-        Ok(Some(LoginWebsitesFfi {
-            can_add: websites.len() < MAX_WEBSITES,
-            sites: websites
+        Ok(Some(
+            websites
                 .into_iter()
                 .map(|site| LoginWebsiteFfi {
                     url_index: site.url_index as u64,
@@ -92,11 +88,15 @@ impl ItemDraftFfi {
                     pattern: site.rules.pattern().into(),
                 })
                 .collect(),
-        }))
+        ))
     }
 
-    pub fn add_website(&self) -> CoreResult<()> {
-        Ok(self.0.lock().expect("lock poisoned").add_website()?)
+    pub fn add_website(&self, mode: MatchModeFfi) -> CoreResult<()> {
+        Ok(self
+            .0
+            .lock()
+            .expect("lock poisoned")
+            .add_website(mode.into())?)
     }
 
     pub fn remove_website(&self, slot: u32) -> CoreResult<()> {

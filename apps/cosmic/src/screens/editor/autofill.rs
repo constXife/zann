@@ -2,7 +2,7 @@
 use super::{multiline_content, Message, State};
 use crate::i18n::t;
 use cosmic::{iced::Length, theme, widget, Element};
-use zann_ui_core::item_editor::{DraftError, MatchMode, MatchRules, Website, MAX_WEBSITES};
+use zann_ui_core::item_editor::{DraftError, MatchMode, MatchRules, Website};
 
 impl State {
     pub(super) fn website_edit(&mut self, result: Result<(), DraftError>) {
@@ -23,7 +23,6 @@ impl State {
         let spacing = theme::spacing();
         let mut controls =
             widget::column::with_capacity(sites.len() * 4 + 1).spacing(spacing.space_s);
-        let can_add = sites.len() < MAX_WEBSITES;
         for (slot, site) in sites.into_iter().enumerate() {
             let index = site.url_index;
             let input: Element<'_, Message> =
@@ -75,11 +74,11 @@ impl State {
                 );
             }
         }
-        let mut add = widget::button::standard(t("autofill.addWebsite"));
-        if can_add {
-            add = add.on_press(Message::AddWebsite);
-        }
-        controls.push(add).into()
+        let add = widget::button::standard(t("autofill.addWebsite"))
+            .on_press(Message::AddWebsite(MatchMode::Host));
+        let sso = widget::button::standard(t("autofill.addSsoPortal"))
+            .on_press(Message::AddWebsite(MatchMode::Sso));
+        controls.push(add).push(sso).into()
     }
 }
 
@@ -92,7 +91,11 @@ mod tests {
         let mut state = State::create("login").unwrap();
         state.update(Message::Name("site".into()));
         state.update(Message::FieldValue(2, "https://auth.example.net".into()));
-        state.update(Message::AddWebsite);
+        state.update(Message::AddWebsite(MatchMode::Sso));
+        assert_eq!(
+            state.draft.login_websites().unwrap()[1].rules,
+            MatchRules::Sso
+        );
         let index = state.draft.login_websites().unwrap()[1].url_index;
         state.update(Message::FieldValue(index, "https://example.com".into()));
         let invalid = Message::SetRules(

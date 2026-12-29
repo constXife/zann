@@ -25,7 +25,7 @@ use crate::i18n::{has, t};
 mod autofill;
 mod fields;
 use fields::field_row;
-use zann_ui_core::item_editor::MatchRules;
+use zann_ui_core::item_editor::{MatchMode, MatchRules};
 
 const FIELD_KINDS: &[FieldKind] = &[
     FieldKind::Text,
@@ -62,7 +62,7 @@ pub enum Message {
     Name(String),
     Folder(String),
     SetRules(usize, MatchRules),
-    AddWebsite,
+    AddWebsite(MatchMode),
     RemoveWebsite(usize),
     Type(String),
     FieldKey(usize, String),
@@ -88,7 +88,7 @@ impl fmt::Debug for Message {
             Self::Name(_) => formatter.write_str("Name(<redacted>)"),
             Self::Folder(_) => formatter.write_str("Folder(<redacted>)"),
             Self::SetRules(_, rules) => formatter.debug_tuple("SetRules").field(rules).finish(),
-            Self::AddWebsite => formatter.write_str("AddWebsite"),
+            Self::AddWebsite(_) => formatter.write_str("AddWebsite"),
             Self::RemoveWebsite(_) => formatter.write_str("RemoveWebsite"),
             Self::Type(value) => formatter.debug_tuple("Type").field(value).finish(),
             Self::FieldKey(index, _) => formatter
@@ -228,7 +228,7 @@ impl State {
             Message::Name(value) => value != &self.name,
             Message::Folder(value) => value != &self.folder,
             Message::SetRules(..)
-            | Message::AddWebsite
+            | Message::AddWebsite(_)
             | Message::RemoveWebsite(_)
             | Message::FieldKey(..)
             | Message::FieldValue(..)
@@ -246,8 +246,8 @@ impl State {
                 let result = self.draft.set_login_match_rules(slot, rules);
                 self.website_edit(result);
             }
-            Message::AddWebsite => {
-                let result = self.draft.add_website();
+            Message::AddWebsite(mode) => {
+                let result = self.draft.add_website(mode);
                 self.website_edit(result);
             }
             Message::RemoveWebsite(slot) => {
@@ -498,6 +498,15 @@ impl State {
             .max_width(super::DETAIL_CONTENT_MAX);
 
         let websites = (self.draft.type_id == "login").then(|| self.draft.login_websites());
+        let mut managed_website_fields = vec![false; self.draft.fields.len()];
+        if let Some(Ok(sites)) = &websites {
+            for site in sites {
+                managed_website_fields[site.url_index] = true;
+                if let Some(index) = site.rules_index {
+                    managed_website_fields[index] = true;
+                }
+            }
+        }
         let today = jiff::Zoned::now();
         let now_year_month = (
             i32::from(today.year()),
@@ -507,8 +516,7 @@ impl State {
         let mut index = 0;
         while index < self.draft.fields.len() {
             let field = &self.draft.fields[index];
-            if matches!(&websites, Some(Ok(sites)) if sites.iter().any(|site| site.url_index == index || site.rules_index == Some(index)))
-            {
+            if managed_website_fields[index] {
                 index += 1;
                 continue;
             }

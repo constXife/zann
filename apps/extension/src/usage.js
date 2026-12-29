@@ -11,13 +11,9 @@ async function model(chrome) {
   if (snapshot !== undefined && typeof snapshot !== 'string') throw new Error('Invalid local autofill history.');
   return new NativeBrowserUsage(snapshot === undefined ? 'null' : snapshot);
 }
-export async function rankLogins(chrome, identity, locks, result) {
+export async function readUsage(chrome, identity, locks) {
   try {
-    return await withIdentity(chrome, identity, locks, async () => {
-      const usage = await model(chrome);
-      try { return JSON.parse(usage.rank(identity.server, JSON.stringify(result))); }
-      finally { usage.free(); }
-    });
+    return await withIdentity(chrome, identity, locks, () => model(chrome));
   } catch (cause) {
     throw new UsageError('Local autofill history is unavailable. Forget this browser connection in Settings to reset it.', { cause });
   }

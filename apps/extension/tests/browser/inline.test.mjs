@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture, chooser, closed } from './fixture.mjs';
+import { fixture, chooser, closed, preloaded } from './fixture.mjs';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 test('document-bound inline chooser uses real Rust search/fill and refuses page-script gestures', { timeout: 90000 }, async () => {
   const env = await fixture({ allSuggestions: true }); const { site, popup } = env;
@@ -32,6 +32,8 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     assert.equal(await example.locator('.user').textContent(), 'alice');
     assert.equal(await example.locator('.name').textContent(), 'Example');
     const icon = example.locator('canvas.site-icon');
+    // With early focus the foreground list can win the race with icon delivery.
+    await icon.waitFor({ state: 'visible', timeout: 4000 });
     assert.equal(await icon.count(), 1, 'the cached fixture favicon appears next to the login');
     assert.equal(await icon.evaluate(canvas => canvas.width === 16 && canvas.height === 16 &&
       canvas.getContext('2d').getImageData(0, 0, 16, 16).data.some(byte => byte !== 0)), true);
@@ -96,10 +98,14 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     await site.evaluate(() => document.querySelector('[name=password]').autocomplete = 'current-password');
     // Same-document navigation destroys old metadata/authority and reattaches
     // the adapter to the current URL, not the obsolete focus selection.
+    const detached = site.waitForEvent('framedetached', candidate => candidate === frame);
     await site.evaluate(() => history.pushState({}, '', '/new-login'));
-    await wait(250);
-    assert.equal(site.frames().filter(frame => frame.url().includes('/inline.html#')).length, 0);
+    await detached;
+    const replacement = await preloaded(site);
+    assert.notEqual(replacement, frame);
+    assert.equal(await replacement.locator('.match:enabled').count(), 0);
     await site.locator('[name=username]').click(); frame = await chooser(site);
+    assert.equal(frame, replacement);
     await frame.locator('.match').first().waitFor();
     // Replaced nodes cannot receive an old selection's released secret.
     await site.evaluate(() => { document.querySelector('form').innerHTML = '<input name="replacement" type="password">'; });

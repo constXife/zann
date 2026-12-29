@@ -14,6 +14,8 @@ use zann_crypto::ipc_signatures::random_nonce;
 
 use crate::{engine::Engine, filesystem::Directory, DaemonControl, DaemonError, Result};
 
+pub(crate) const CONNECTION_LIMIT: usize = 16;
+
 pub struct Daemon {
     control: DaemonControl,
     worker: Option<JoinHandle<Result<()>>>,
@@ -107,7 +109,7 @@ fn serve(listener: UnixListener, engine: Arc<Engine>) -> Result<()> {
             eprintln!("zann IPC peer check: {error}");
             continue;
         }
-        if count.load(Ordering::Acquire) >= 16 {
+        if count.load(Ordering::Acquire) >= CONNECTION_LIMIT {
             continue;
         }
         workers.retain(|(worker, _)| !worker.is_finished());

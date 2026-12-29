@@ -10,15 +10,13 @@ mod rules;
 mod websites;
 
 pub use error::AutofillError;
-pub use matcher::{LoginMatcher, MatchQuality};
+pub use matcher::{LoginIndex, LoginMatcher, LoginSites, MatchQuality};
 pub use origin::SiteUrl;
 pub use policy::{
     authorize_credential_context, authorize_fill, validate_frame_context, FillContext, FillDenied,
     UserGesture,
 };
 pub use rp_id::{CrossOriginPermission, RpId};
-pub use rules::{MatchMode, MatchRules};
-pub use websites::{login_websites, Website};
-pub use zann_core::item_policy::{
-    website_field, website_keys, WebsiteField, MATCH_RULES_KEY, MAX_WEBSITES,
-};
+pub use rules::{check_regex_budget, MatchMode, MatchRules};
+pub use websites::{link_origin, login_websites, Website};
+pub use zann_core::item_policy::{website_field, website_keys, WebsiteField, MATCH_RULES_KEY};

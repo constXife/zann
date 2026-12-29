@@ -42,7 +42,27 @@
     <section id="workspace" hidden>
       <div class="row site-heading"><h1 id="site-title"></h1><button id="refresh" class="icon-button" type="button" aria-label="Refresh page"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 7v5h-5M19 12a7 7 0 1 1-2-5l3 3"/></svg></button></div>
       <button id="tab-logins" class="text-button" type="button" hidden>← Back to logins</button>
+      <section id="link" hidden aria-label="Link website">
+        <h2>Link to an existing login</h2>
+        <form id="link-search" autocomplete="off">
+          <label for="link-name">Login name or folder in Zann</label>
+          <div class="row"><input type="search" id="link-name" required autocomplete="off" spellcheck="false"><button type="submit">Search</button></div>
+        </form>
+        <section id="link-review" hidden>
+          <label for="link-account">Choose a login</label>
+          <select id="link-account"></select>
+          <p id="link-path" dir="auto"></p>
+          <fieldset id="link-method">
+            <legend>How do you sign in here?</legend>
+            <label><input type="radio" name="method" value="sso"> <span>Through SSO<small>Save a shortcut. Never fill this login here.</small></span></label>
+            <label><input type="radio" name="method" value="password"> <span>With a password<small>Allow filling passwords and codes here.</small></span></label>
+          </fieldset>
+          <p>Website <strong id="link-origin" dir="ltr"></strong></p>
+          <button id="confirm-link" class="primary wide" type="button" disabled>Link website</button>
+        </section>
+      </section>
       <section id="logins" aria-label="Matching logins">
+        <p id="no-form" hidden>No sign-in fields found. You can still link this website to a login.</p>
         <div id="login-search" class="login-search" hidden><input id="login-filter" type="search" aria-label="Search logins" placeholder="Search name or username" autocomplete="off" spellcheck="false"><span id="login-count" class="login-count" role="status"></span></div>
         <div id="matches" aria-label="Matching logins"></div><p id="login-empty" class="login-empty" hidden></p>
         <label id="totp-choice" class="check" hidden><input id="totp" type="checkbox"> Also fill verification code</label>
@@ -64,7 +84,7 @@
         <label for="generated">Password</label><input id="generated" type="password" readonly autocomplete="off">
         <button id="use-generated" class="primary" type="button" disabled>Use password</button>
       </section>
-      <div id="secondary-actions" class="secondary-actions"><button id="tab-save" type="button">Save login</button><button id="tab-generate" type="button">Create password</button></div>
+      <div id="secondary-actions" class="secondary-actions"><button id="tab-link" type="button">Link website</button><button id="tab-save" type="button">Save login</button><button id="tab-generate" type="button">Create password</button></div>
     </section>
     <details id="page-target" hidden>
       <summary>Choose a different form</summary>

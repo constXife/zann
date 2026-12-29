@@ -30,7 +30,8 @@ export function pageReady(snapshot, scan) {
   $('page-target').hidden = snapshot.frames.length <= 1 && scan.forms.length <= 1;
   $('page-target').open = scan.forms.length > 1;
   formReady(scan);
-  if (!scan.forms.length) pageIssue('No sign-in fields found', 'Open the sign-in form on this website, then try again.');
+  $('no-form').hidden = scan.forms.length > 0;
+  $('tab-save').hidden = $('tab-generate').hidden = !scan.forms.length;
 }
 export function formReady(scan) {
   const form = scan?.forms.find(form => String(form.index) === $('form').value);
@@ -38,7 +39,7 @@ export function formReady(scan) {
   loginList.setDisabled(!form);
 }
 export function tab(selected) {
-  for (const name of ['logins', 'save', 'generate']) $(name).hidden = name !== selected;
+  for (const name of ['logins', 'save', 'generate', 'link']) $(name).hidden = name !== selected;
   $('tab-logins').hidden = selected === 'logins';
   $('secondary-actions').hidden = selected !== 'logins';
 }

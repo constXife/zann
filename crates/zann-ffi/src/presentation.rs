@@ -66,6 +66,7 @@ pub struct ItemDetailFieldFfi {
     pub format: crate::FieldFormatFfi,
     pub totp: Option<TotpParamsFfi>,
     pub website_url: Option<String>,
+    pub sign_in_label: Option<String>,
 }
 
 impl std::fmt::Debug for ItemDetailFieldFfi {
@@ -85,6 +86,7 @@ impl From<ItemDetailField> for ItemDetailFieldFfi {
             format: field.format.into(),
             totp: field.totp.map(Into::into),
             website_url: field.website_url,
+            sign_in_label: field.sign_in_label.map(str::to_owned),
         }
     }
 }

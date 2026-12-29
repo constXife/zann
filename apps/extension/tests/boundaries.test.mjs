@@ -2,10 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { BrowserPage, PageError } from '../src/browser.js';
-import { loadIdentity, pinIdentity, forgetIdentity, withIdentity } from '../src/identity.js';
+import { existingIdentity, loadIdentity, pinIdentity, forgetIdentity, withIdentity } from '../src/identity.js';
 import { NativeConnection } from '../src/native.js';
 
 const frame = (url, documentId = 'document-a') => ({ frameId: 0, url, documentId });
+test('inline admission overlaps the three Chrome reads but gates inspection on all of them', async () => {
+  const top = frame('https://example.test/login');
+  const target = { tabId: 12, top, frame: top };
+  for (const held of ['tab', 'frames', 'grant']) {
+    const pending = Promise.withResolvers();
+    const started = [];
+    const read = (name, result) => {
+      started.push(name);
+      return name === held ? pending.promise : Promise.resolve(result);
+    };
+    let inspections = 0;
+    const chrome = {
+      tabs: { get: id => read('tab', { id, active: true }) },
+      webNavigation: { getAllFrames: () => read('frames', [top]) },
+      permissions: { getAll: () => read('grant', { origins: ['https://example.test/*'] }) },
+      scripting: { executeScript: async () => { inspections++; return []; } }
+    };
+    const page = new BrowserPage(chrome, null, target.tabId);
+    const inspection = page.fields(target, 'context', { namespace: 'inline' });
+    assert.deepEqual(started.sort(), ['frames', 'grant', 'tab']);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(inspections, 0);
+    const [denied, expected] = {
+      tab: [{ id: 12, active: false }, /not active/],
+      frames: [[frame(top.url, 'replacement')], /Page changed/],
+      grant: [{ origins: [] }, /permission was removed/]
+    }[held];
+    pending.resolve(denied);
+    await assert.rejects(inspection, expected);
+    assert.equal(inspections, 0);
+  }
+});
+
 test('document replacement and same-document URL changes refuse injection', async () => {
   let frames = [frame('https://example.test/login')], injections = 0;
   const chrome = { tabs: { query: async () => [{ id: 12 }] }, webNavigation: { getAllFrames: async () => frames }, scripting: { executeScript: async () => { injections++; return [{ documentId: 'document-a', result: { ok: true } }]; } } };
@@ -17,6 +50,14 @@ test('document replacement and same-document URL changes refuse injection', asyn
   frames = [frame('https://example.test/other')];
   await assert.rejects(page.fields(target, 'capture'), /Page changed/);
   assert.equal(injections, 1);
+});
+test('inline discovery never creates a pairing identity on a fresh profile', async () => {
+  const chrome = { storage: { local: {
+    setAccessLevel: async ({ accessLevel }) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
+    get: async key => { assert.equal(key, 'identity'); return {}; },
+    set: async () => assert.fail('a read-only check must not enroll the browser')
+  } } };
+  assert.equal(await existingIdentity(chrome, { request: (_, operation) => operation() }), null);
 });
 test('identity storage is trusted-only and malformed state is never repaired implicitly', async () => {
   let restricted = false, writes = 0;

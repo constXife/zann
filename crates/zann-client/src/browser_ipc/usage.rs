@@ -108,6 +108,17 @@ impl BrowserUsage {
         scope: &BrowserScope,
         items: &mut [BrowserMatch],
     ) -> Result<()> {
+        self.rank_by(server, scope, items, |item| {
+            (&item.item_id, item.match_quality)
+        })
+    }
+    pub(super) fn rank_by<T>(
+        &self,
+        server: &str,
+        scope: &BrowserScope,
+        items: &mut [T],
+        key: impl Fn(&T) -> (&str, zann_autofill::MatchQuality),
+    ) -> Result<()> {
         valid_scope(server, scope)?;
         if items.len() > super::search::SEARCH_MAX_MATCHES {
             return Err(IpcError::Limit);
@@ -119,18 +130,9 @@ impl BrowserUsage {
             .filter(|(_, e)| e.in_scope(server, scope))
             .map(|(index, e)| (e.item_id.as_str(), index))
             .collect();
-        items.sort_by(|a, b| {
-            a.match_quality.cmp(&b.match_quality).then_with(|| {
-                match (
-                    recent.get(a.item_id.as_str()),
-                    recent.get(b.item_id.as_str()),
-                ) {
-                    (Some(a), Some(b)) => a.cmp(b),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => std::cmp::Ordering::Equal,
-                }
-            })
+        items.sort_by_key(|item| {
+            let (id, quality) = key(item);
+            (quality, recent.get(id).copied().unwrap_or(usize::MAX))
         });
         Ok(())
     }

@@ -7,6 +7,11 @@ use zeroize::Zeroizing;
 pub(crate) const MAX_METADATA_BYTES: usize = 8 * 1024 * 1024;
 
 #[wasm_bindgen]
+pub fn channel_idle_timeout_ms() -> u32 {
+    zann_client::browser_ipc::CHANNEL_IDLE_TIMEOUT_MS
+}
+
+#[wasm_bindgen]
 pub fn create_identity() -> JsValue {
     let seed = Zeroizing::new(hex::encode(IpcSigningKey::generate().seed()));
     JsValue::from_str(&seed)

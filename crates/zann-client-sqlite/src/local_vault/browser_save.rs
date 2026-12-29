@@ -1,4 +1,4 @@
-use super::*;
+use super::{browser::policy, *};
 
 impl LocalVault {
     pub fn browser_save(
@@ -8,20 +8,13 @@ impl LocalVault {
         mut login: CapturedLogin,
         sink: &mut dyn FnMut(String) -> LocalResult<()>,
     ) -> LocalResult<()> {
-        let policy = |error| LocalError::BrowserPolicy(Box::new(error));
         let (_, frame) = context.credential_context().map_err(policy)?;
         login.validate().map_err(policy)?;
         let _lease = self.context_gate.read().expect("lock poisoned");
         let key = self.account_key()?;
         let storage = self.storage_id()?;
         let vault = self.vault_id()?;
-        if scope
-            != (BrowserScope {
-                storage_id: storage.to_string(),
-                vault_id: vault.to_string(),
-                generation: self.context_generation.load(Ordering::SeqCst),
-            })
-        {
+        if scope != self.browser_scope()? {
             return Err(LocalError::InvalidArgument(
                 "browser selection changed".into(),
             ));

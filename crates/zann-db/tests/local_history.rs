@@ -617,3 +617,6 @@ async fn rejected_creation_releases_its_write_reservation_before_returning() {
     other.close().await;
     pool.close().await;
 }
+
+#[path = "local_history/browser_index.rs"]
+mod browser_index;

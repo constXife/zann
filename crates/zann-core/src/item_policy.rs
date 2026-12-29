@@ -74,7 +74,6 @@ pub fn field_label_key<'a>(type_id: &str, kind: FieldKind, key: &'a str) -> Opti
 /// Reserved fields of the encrypted login payload. Slot zero is the primary
 /// website. Numbered pairs begin at 2 in the stored representation.
 pub const MATCH_RULES_KEY: &str = "match_rules";
-pub const MAX_WEBSITES: usize = 16;
 
 pub fn website_keys(index: usize) -> (String, String) {
     if index == 0 {
@@ -97,7 +96,7 @@ pub enum WebsiteField {
 pub fn website_field(key: &str) -> Option<WebsiteField> {
     use WebsiteField::*;
     let numbered = |suffix: &str, kind: fn(usize) -> WebsiteField| match suffix.parse::<usize>() {
-        Ok(n @ 2..=MAX_WEBSITES) if !suffix.starts_with(['0', '+']) => kind(n - 1),
+        Ok(n @ 2..) if !suffix.starts_with(['0', '+']) => kind(n - 1),
         _ => Invalid,
     };
     match key {

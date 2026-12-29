@@ -5,6 +5,41 @@ use zann_client::app::ConfigKdfParams;
 use zann_db::local::LocalStorage;
 
 impl LocalVault {
+    /// Observe publication without querying the index or waking its worker.
+    pub fn wait_for_login_warmup(&self) -> LocalResult<()> {
+        self.wait_for_login_revision(0).map(|_| ())
+    }
+
+    pub fn wait_for_login_revision(&self, minimum: i64) -> LocalResult<i64> {
+        let mut ready = self
+            .login_worker
+            .lock()
+            .expect("login worker")
+            .as_ref()
+            .ok_or_else(|| LocalError::InvalidArgument("no login worker".into()))?
+            .ready
+            .clone();
+        self.runtime.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    ready.borrow_and_update();
+                    {
+                        let cache = self.login_matchers.lock().await;
+                        if cache.build_error.is_some() {
+                            return Err(LocalError::InvalidArgument("login worker failed".into()));
+                        }
+                        if cache.watch.is_some() && cache.checkpoint >= minimum {
+                            return Ok(cache.checkpoint);
+                        }
+                    }
+                    ready.changed().await.map_err(browser::policy)?;
+                }
+            })
+            .await
+            .map_err(|_| LocalError::DeadlineExceeded)?
+        })
+    }
+
     pub fn seed_offline_fixture(&self, password: String) -> LocalResult<VaultStatus> {
         if !self.list_storages()?.is_empty() || self.app_status()?.initialized {
             return Err(LocalError::InvalidArgument(
@@ -143,6 +178,7 @@ impl LocalVault {
             .lock()
             .expect("lock poisoned")
             .insert(id.to_string(), target_key);
+        self.start_login_worker();
         Ok(id.to_string())
     }
 }

@@ -52,7 +52,7 @@ impl LocalVault {
         {
             return Err(ExportError::AuthorizationChanged.into());
         }
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(())
     }
     pub(in crate::local_vault) fn check_export_factor_removal(

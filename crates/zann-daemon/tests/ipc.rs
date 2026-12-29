@@ -185,7 +185,7 @@ fn pairing_and_server_identity_survive_restart_and_revoke_is_durable() {
 #[test]
 fn second_website_matches_once_and_fill_rechecks_the_current_rule() {
     use zann_client::app::local::ItemUpdate;
-    use zann_ui_core::item_editor::{ItemDraft, MatchRules};
+    use zann_ui_core::item_editor::{ItemDraft, MatchMode, MatchRules};
     let fixture = Fixture::new();
     let id = fixture.login("Work", "https://auth.example.com");
     let item = fixture.vault.item_get(id.clone()).unwrap();
@@ -193,7 +193,7 @@ fn second_website_matches_once_and_fill_rechecks_the_current_rule() {
     draft
         .set_login_match_rules(0, MatchRules::RegistrableDomain)
         .unwrap();
-    draft.add_website().unwrap();
+    draft.add_website(MatchMode::Host).unwrap();
     let url = "https://git.example.com/login";
     let index = draft.login_websites().unwrap()[1].url_index;
     draft.fields[index].value.value = url.into();

@@ -2,7 +2,7 @@ import { accountWindows } from './account-background.js';
 import init, { checked_context, checked_passkey_request, create_identity } from './wasm/zann_browser.js';
 import { passkeyBroker } from './passkey-background.js';
 import { BrowserPage } from './browser.js';
-import { loadIdentity } from './identity.js';
+import { AUTOFILL_USAGE_KEY, loadIdentity } from './identity.js';
 import { InlineSession } from './inline-session.js';
 import { siteAccess, syncSites, installInTab } from './sites.js';
 
@@ -34,9 +34,8 @@ chrome.runtime.onConnect.addListener(port => {
     const session = broker.tokens.get(port.name.slice('zann-picker:'.length));
     if (!session) { port.disconnect(); return; }
     const epoch = session.epoch;
-    void session.attach(port).catch(error => {
-      if (session.picker === port) session.failed(error, epoch);
-      if (epoch === session.epoch) port.postMessage({ type: 'refused', message: error.message });
+    void session.bind(port).catch(error => {
+      if (epoch === session.epoch) { session.drop(); session.failure = error; }
       port.disconnect();
     });
   } else port.disconnect();
@@ -54,13 +53,19 @@ for (const event of [chrome.webNavigation.onHistoryStateUpdated, chrome.webNavig
   void installInTab(chrome, details.tabId);
 });
 chrome.tabs.onActivated.addListener(({ tabId }) => {
-  for (const session of broker.pages) if (session.port.sender.tab?.id !== tabId) session.hide();
+  for (const session of broker.pages) if (session.port.sender.tab?.id !== tabId) session.drop();
   void installInTab(chrome, tabId);
 });
-chrome.tabs.onRemoved.addListener(tabId => { for (const session of broker.pages) if (session.port.sender.tab?.id === tabId) { session.reset(); broker.pages.delete(session); } });
-chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.identity) for (const session of broker.pages) session.hide(); });
+chrome.tabs.onRemoved.addListener(tabId => { for (const session of broker.pages) if (session.port.sender.tab?.id === tabId) { session.dispose(); broker.pages.delete(session); } });
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  for (const session of broker.pages) {
+    if (changes.identity) session.drop();
+    else if (changes[AUTOFILL_USAGE_KEY]) session.prepared?.usageChanged();
+  }
+});
 chrome.permissions.onRemoved.addListener(() => {
-  for (const session of broker.pages) session.hide();
+  for (const session of broker.pages) session.drop();
   void (async () => { for (const session of broker.pages) if (!(await siteAccess(chrome, session.port.sender.url)).suggestions) session.disable(); })();
   void syncSites(chrome, navigator.locks);
 });

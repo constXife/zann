@@ -1,4 +1,4 @@
-//! Opt-in process fixture for the real Chromium/WASM/host smoke test only.
+//! Opt-in process fixture for the real Chromium/WASM/host tests and latency benchmark.
 mod support;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -18,6 +18,7 @@ fn chromium_fixture() {
         fixture.login(&format!("Sibling {n}"), "https://other.example.test");
     }
     fixture.login("Second login", "https://example.test");
+    login_with_many_websites(&fixture);
     let count: usize = std::env::var("ZANN_CHROMIUM_MATCHES")
         .expect("explicit fixture count")
         .parse()
@@ -29,6 +30,22 @@ fn chromium_fixture() {
             "https://example.test",
             &format!("person-{n:04}@example.test"),
         );
+    }
+    if let Ok(total) = std::env::var("ZANN_CHROMIUM_BENCH_TOTAL") {
+        let total: usize = total.parse().unwrap();
+        // 64 unrelated logins plus the corporate login above.
+        assert!((count + 65..=4096).contains(&total));
+        for n in count + 65..total {
+            fixture.login(
+                &format!("Other {n}"),
+                &format!("https://site{n}.example.org"),
+            );
+        }
+        // Each insert plus the corporate login's website update.
+        fixture
+            .vault
+            .wait_for_login_revision(total as i64 + 1)
+            .unwrap();
     }
     let daemon = fixture.daemon();
     let code = daemon.control().begin_pairing().unwrap();
@@ -42,8 +59,18 @@ fn chromium_fixture() {
     let start = std::time::Instant::now();
     let command_path = ready.with_extension("account-command.json");
     let reply_path = ready.with_extension("account-reply.json");
+    let add_login = ready.with_extension("add-login");
+    let lock = ready.with_extension("lock");
     let mut rounds = 0;
     while ready.exists() && start.elapsed() < std::time::Duration::from_secs(120) {
+        if add_login.exists() {
+            fixture.login("Changed login", "https://example.test");
+            std::fs::remove_file(&add_login).unwrap();
+        }
+        if lock.exists() {
+            fixture.vault.lock().unwrap();
+            std::fs::remove_file(&lock).unwrap();
+        }
         if command_path.exists() {
             assert!(rounds < 16);
             rounds += 1;
@@ -105,4 +132,31 @@ fn chromium_fixture() {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+fn login_with_many_websites(fixture: &Fixture) {
+    use zann_client::app::local::ItemUpdate;
+    use zann_ui_core::item_editor::{ItemDraft, MatchMode};
+
+    let id = fixture.login("Corporate login", "https://auth.corp.test");
+    let item = fixture.vault.item_get(id.clone()).unwrap();
+    let mut draft = ItemDraft::edit(item.path, &item.payload_json).unwrap();
+    for slot in 1..100 {
+        draft.add_website(MatchMode::Host).unwrap();
+        let index = draft.login_websites().unwrap()[slot].url_index;
+        draft.fields[index].value.value = format!("https://app{slot}.corp.test");
+    }
+    let update = draft.save().unwrap();
+    fixture
+        .vault
+        .item_update(
+            id,
+            ItemUpdate {
+                title: update.title,
+                path: update.path,
+                type_id: update.type_id,
+                payload_json: update.payload_json,
+            },
+        )
+        .unwrap();
 }

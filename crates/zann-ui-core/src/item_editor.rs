@@ -6,7 +6,7 @@ pub use zann_core::secrets::FieldKind;
 use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
 
 mod autofill;
-pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY, MAX_WEBSITES};
+pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY};
 
 pub struct FieldDefinition {
     pub key: String,
@@ -153,6 +153,7 @@ impl DraftError {
     pub fn translation_key(&self) -> &'static str {
         match self {
             Self::CeremonyManaged => "errors.passkey_managed",
+            Self::Autofill(zann_autofill::AutofillError::RegexBudget) => "errors.regex_budget",
             Self::Autofill(_) => "errors.match_rules_invalid",
             Self::Path => "errors.path_invalid",
             Self::Name => "errors.item_name_invalid",

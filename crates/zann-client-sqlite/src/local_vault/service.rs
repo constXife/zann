@@ -58,13 +58,39 @@ impl LocalVaultService for LocalVault {
     ) -> LocalResult<()> {
         LocalVault::browser_site_icons(self, scope, captures, sink)
     }
-    fn browser_query(
+    fn browser_find_logins(
         &self,
         context: BrowserContext,
-        cursor: Option<BrowserCursor>,
+        search: String,
+        sink: &mut dyn FnMut(LinkTargets) -> LocalResult<()>,
+    ) -> LocalResult<()> {
+        LocalVault::browser_find_logins(self, context, search, sink)
+    }
+    fn browser_link_website(
+        &self,
+        context: BrowserContext,
+        scope: BrowserScope,
+        target: LinkTarget,
+        mode: WebsiteSignIn,
+        sink: &mut dyn FnMut(LinkOutcome) -> LocalResult<()>,
+    ) -> LocalResult<()> {
+        LocalVault::browser_link_website(self, context, scope, target, mode, sink)
+    }
+    fn browser_login_revision(
+        &self,
+        revision: &str,
+        observer: Option<std::sync::Weak<LoginInvalidation>>,
+        sink: &mut dyn FnMut(bool) -> LocalResult<()>,
+    ) -> LocalResult<()> {
+        self.check_login_revision(revision, observer, sink)
+    }
+    fn browser_lookup(
+        &self,
+        context: BrowserContext,
+        lookup: BrowserLookup,
         sink: &mut dyn FnMut(BrowserMatches) -> LocalResult<()>,
     ) -> LocalResult<()> {
-        LocalVault::browser_query(self, context, cursor, sink)
+        LocalVault::browser_lookup(self, context, lookup, sink)
     }
     fn browser_save(
         &self,

@@ -1,20 +1,33 @@
+import { websiteLink, WebsiteLinkError } from './website-link.js';
 import { showPendingAccount } from './account-launch.js';
 import init, { NativePairing, NativeLoginSearch, create_identity, checked_context, generate_password } from './wasm/zann_browser.js';
 import { SiteIconSearch } from './site-icons.js';
-import { collectLogins } from './search.js';
+import { LoginStream } from './search.js';
 import { NativeConnection } from './native.js';
 import { BrowserPage, PageError } from './browser.js';
 import * as view from './popup-view.js';
 import { loadIdentity, pinIdentity, forgetIdentity } from './identity.js';
-import { $, notice, options, matches, clearMatches, discard } from './ui.js';
+import { $, notice, options, matches, loginList, clearMatches, discard } from './ui.js';
 import { pairedConnection as openPaired } from './paired.js';
 import { siteSettings } from './site-settings.js';
-import { rankLogins, fillAndRemember, UsageError, UsageWriteError } from './usage.js';
+import { readUsage, fillAndRemember, UsageError, UsageWriteError } from './usage.js';
 
-let identity, native, page, snapshot, target, scan, scope, stopWatching, searchAbort, busy = false;
+let identity, native, page, snapshot, target, scan, scope, stopWatching, searchAbort, stream, busy = false;
+const link = websiteLink({
+  action, click, current: () => target, check: selected => page.assertCurrent(selected),
+  connection: async () => {
+    if (!native || native.closed) await pairedConnection();
+    return native;
+  },
+  linked: async () => {
+    view.tab('logins');
+    if (scan?.forms.length) await query();
+  }
+});
 function close() { native?.close(); native = null; }
 function clearPage() {
-  searchAbort?.abort(new PageError('Page changed. Refresh before continuing.')); searchAbort = null;
+  link.clear();
+  searchAbort?.abort(new PageError('Page changed. Refresh before continuing.')); searchAbort = stream = null;
   stopWatching?.(); stopWatching = null; target = null; scan = null; scope = null;
   $('workspace').hidden = true; $('page-issue').hidden = true;
   options('form', []); clearMatches(); discard(); $('generated').value = ''; $('use-generated').disabled = true;
@@ -22,9 +35,10 @@ function clearPage() {
 async function action(task) {
   if (busy) return;
   busy = true; $('controls').disabled = true; $('settings-toggle').disabled = true; document.body.setAttribute('aria-busy', 'true');
-  try { await task(); }
+  const loading = stream;
+  try { await loading?.pause(); await task(); }
   catch (error) {
-    if (error instanceof UsageWriteError) { notice(error.message, true); return; }
+    if (error instanceof UsageWriteError || error instanceof WebsiteLinkError) { notice(error.message, true); return; }
     // Only page errors keep the established native connection. Cleanup always
     // clears released values/drafts; the original cause stays on typed errors.
     clearPage();
@@ -39,7 +53,7 @@ async function action(task) {
       else if (error.code === 'unpaired') view.connection('revoked', 'Use a new one-time code from the Zann app to reconnect.');
       else view.connection('unavailable', 'Keep the Zann app open, then try again.');
     }
-  } finally { busy = false; $('controls').disabled = false; $('settings-toggle').disabled = false; document.body.removeAttribute('aria-busy'); }
+  } finally { loading?.resume(); busy = false; $('controls').disabled = false; $('settings-toggle').disabled = false; document.body.removeAttribute('aria-busy'); }
 }
 function click(id, task) { $(id).addEventListener('click', event => { if (event.isTrusted) void action(() => task(event)); }); }
 async function pairedConnection() {
@@ -53,6 +67,7 @@ async function connect() {
   clearPage();
   if (!identity.server) { view.connection('unpaired'); return; }
   await pairedConnection();
+  await showPendingAccount(chrome, native, $('account-request'), $('account-request-label'), $('account-continue'));
   await refresh();
 }
 function invalidatePage() {
@@ -62,20 +77,27 @@ function invalidatePage() {
 async function query() {
   if (!native || native.closed) throw new Error('Connection closed. Refresh to start a new search.');
   const selected = target;
+  searchAbort?.abort(new PageError('Search replaced.'));
   searchAbort = new AbortController();
-  notice('Searching all logins for this website…');
-  const siteIcons = new SiteIconSearch(selected.top.url);
-  const result = await collectLogins(native, new NativeLoginSearch(JSON.stringify(selected.context)), {
-    siteIcons, assertCurrent: () => page.assertCurrent(selected),
-    onProgress: found => notice(`Searching logins… ${found} matches found.`),
-    clock: () => performance.now(), signal: searchAbort.signal
+  const { signal } = searchAbort;
+  const currentIdentity = identity;
+  notice('Searching logins for this website…');
+  const loading = stream = new LoginStream(native, new NativeLoginSearch(JSON.stringify(selected.context)), {
+    siteIcons: new SiteIconSearch(selected.top.url), assertCurrent: () => page.assertCurrent(selected),
+    usage: () => readUsage(chrome, currentIdentity, navigator.locks), server: currentIdentity.server, signal
   });
-  const ranked = await rankLogins(chrome, identity, navigator.locks, result);
-  searchAbort.signal.throwIfAborted(); await page.assertCurrent(selected);
-  scope = ranked.scope;
-  matches(ranked.items, item => { void action(() => fill(item)); }, siteIcons.icons);
+  const first = await loading.page();
+  await page.assertCurrent(selected);
+  signal.throwIfAborted();
+  scope = first.scope;
+  matches(first.items, item => { void action(() => fill(item)); }, first.total);
   view.formReady(scan);
   notice('');
+  void loading.background(first, batch => loginList.append(batch.items), icons => loginList.addIcons(icons)).catch(error => {
+    if (signal.aborted) return;
+    clearPage(); close();
+    view.pageIssue('Search interrupted', error.message);
+  });
 }
 async function selectFrame() {
   clearPage();
@@ -124,13 +146,13 @@ async function pair() {
     const server = await native.pair();
     identity = await pinIdentity(chrome, identity, server, navigator.locks);
   } finally { close(); }
-  await showPendingAccount(chrome, identity, $('account-request'), $('account-request-label'), $('account-continue'));
   await connect();
 }
 click('pair', pair);
 $('pairing-code').addEventListener('keydown', event => { if (event.isTrusted && event.key === 'Enter') { event.preventDefault(); void action(pair); } });
 click('reconnect', connect); click('retry-connection', connect); click('retry-page', refresh); click('refresh', refresh);
 async function forget() {
+  $('account-request').hidden = true;
   close(); identity = await forgetIdentity(chrome, identity, create_identity, navigator.locks);
   $('pairing-code').value = ''; scope = null; discard();
   clearPage(); view.settings(false); view.connection('unpaired');
@@ -139,8 +161,8 @@ click('forget', forget); click('reset-connection', forget);
 $('settings-toggle').addEventListener('click', event => { if (event.isTrusted) view.settings($('settings').hidden); });
 $('frame').addEventListener('change', event => { if (event.isTrusted) void action(selectFrame); });
 $('form').addEventListener('change', () => { discard(); view.formReady(scan); });
-for (const tab of ['logins', 'save', 'generate']) click(`tab-${tab}`, () => {
-  discard(); $('generated').value = ''; $('use-generated').disabled = true;
+for (const tab of ['logins', 'save', 'generate', 'link']) click(`tab-${tab}`, () => {
+  link.clear(); notice(''); discard(); $('generated').value = ''; $('use-generated').disabled = true;
   view.tab(tab);
 });
 click('capture', async () => {
@@ -169,11 +191,10 @@ click('use-generated', async () => {
   await page.fields(target, 'generate', { ...formArgs(), value: $('generated').value });
   $('generated').value = ''; $('use-generated').disabled = true; view.tab('logins'); notice('Password filled. Complete the form and save the login separately.');
 });
-window.addEventListener('blur', () => { $('pairing-code').value = ''; discard(); $('generated').value = ''; $('use-generated').disabled = true; });
-window.addEventListener('pagehide', () => { searchAbort?.abort(new Error('Popup closed.')); stopWatching?.(); close(); clearMatches(); discard(); $('generated').value = ''; });
+window.addEventListener('blur', () => { link.clear(); $('pairing-code').value = ''; discard(); $('generated').value = ''; $('use-generated').disabled = true; });
+window.addEventListener('pagehide', () => { link.clear(); searchAbort?.abort(new Error('Popup closed.')); stopWatching?.(); close(); clearMatches(); discard(); $('generated').value = ''; });
 void action(async () => {
   await siteSettings(chrome);
   await init(); page = new BrowserPage(chrome, checked_context); identity = await loadIdentity(chrome, create_identity, navigator.locks);
-  await showPendingAccount(chrome, identity, $('account-request'), $('account-request-label'), $('account-continue'));
   await connect();
 });

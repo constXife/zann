@@ -256,6 +256,10 @@ impl<'a> LocalServices<'a> {
             .await
             .map_err(|err| ServiceError::new("vault_lookup_failed", err.to_string()))?
             .ok_or_else(|| ServiceError::new("vault_not_found", "vault not found"))?;
+        self.payload_keys_for_vault(vault)
+    }
+
+    fn payload_keys_for_vault(&self, vault: LocalVault) -> ServiceResult<VaultPayloadKeys> {
         let primary = if vault.kind == VaultKind::Shared {
             SecretKey::from_bytes(*self.master_key.as_bytes())
         } else {
@@ -345,13 +349,29 @@ impl<'a> LocalServices<'a> {
         let normalized_path = Self::normalize_path(&path)?;
         Self::validate_payload_size(&payload)?;
         let repo = LocalItemRepo::new(self.pool);
-        let Some(mut item) = repo
+        let Some(item) = repo
             .get_by_id(storage_id, item_id)
             .await
             .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?
         else {
             return Err(ServiceError::new("item_not_found", "item not found"));
         };
+        self.update_item_snapshot(item, normalized_path, type_id, payload)
+            .await
+    }
+
+    /// Preserve the exact snapshot across a read-modify-write. A competing edit
+    /// must invalidate the commit instead of replacing the caller's baseline.
+    async fn update_item_snapshot(
+        &self,
+        mut item: crate::local::LocalItem,
+        normalized_path: String,
+        type_id: String,
+        payload: EncryptedPayload,
+    ) -> ServiceResult<Uuid> {
+        let storage_id = item.storage_id;
+        let item_id = item.id;
+        let repo = LocalItemRepo::new(self.pool);
         if item.deleted_at.is_some() {
             return Err(ServiceError::new("item_deleted", "item is deleted"));
         }
@@ -684,7 +704,7 @@ mod items;
 mod passkey;
 mod site_icon_sync;
 mod site_icons;
-pub use browser::BrowserReadError;
+pub use browser::{BrowserLoginPage, BrowserLoginSnapshot, BrowserReadError, BrowserRevision};
 pub use site_icon_sync::AmbiguousSiteIconCommit;
 mod storages;
 mod vaults;

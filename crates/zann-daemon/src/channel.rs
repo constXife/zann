@@ -12,6 +12,8 @@ pub(crate) struct Channel<'a> {
         zann_client::browser_ipc::BrowserScope,
         std::collections::BTreeSet<String>,
     )>,
+    pub link: Option<crate::engine::WebsiteReview>,
+    pub observer: Option<std::sync::Arc<zann_client::app::local::LoginInvalidation>>,
     confirmation_pending: bool,
     account_pending: bool,
 }
@@ -26,11 +28,22 @@ impl<'a> Channel<'a> {
         Ok(Self {
             binding,
             icon_page: None,
+            link: None,
+            observer: None,
             confirmation_pending: false,
             account_pending: false,
             stream,
             noise: handshake.finish()?,
         })
+    }
+    pub fn invalidator(
+        &self,
+    ) -> Result<std::sync::Arc<zann_client::app::local::LoginInvalidation>> {
+        let socket = self.stream.try_clone()?;
+        Ok(std::sync::Arc::new(move || {
+            // Shutdown is idempotent and wakes the blocked notification socket.
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }))
     }
     pub fn binding(&self) -> &[u8; 32] {
         &self.binding
@@ -42,12 +55,22 @@ impl<'a> Channel<'a> {
         self.account_pending = true;
     }
     pub fn read(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>> {
+        if self.observer.is_some() {
+            // A subscribed socket is terminal. No data, requests or pings:
+            // close on cancellation, invalidation, or any further input.
+            use std::io::Read;
+            self.stream.set_read_timeout(None)?;
+            let _ = self.stream.read(&mut [0u8; 1])?;
+            return Ok(None);
+        }
         let duration = if std::mem::take(&mut self.account_pending) {
             std::time::Duration::from_secs(120)
         } else if std::mem::take(&mut self.confirmation_pending) {
             std::time::Duration::from_secs(35)
         } else {
-            std::time::Duration::from_secs(5)
+            std::time::Duration::from_millis(
+                zann_client::browser_ipc::CHANNEL_IDLE_TIMEOUT_MS.into(),
+            )
         };
         let Some(bytes) = crate::transport::read_deadline(self.stream, duration)? else {
             return Ok(None);

@@ -192,10 +192,11 @@ impl std::fmt::Debug for LocalDatabaseInstanceId {
 /// distinguished. Callers must still protect the containing directory with
 /// normal per-user permissions.
 #[cfg(feature = "sqlite")]
+#[derive(Clone)]
 pub struct ExistingSqliteDatabase {
     location: SqliteFileLocation,
     pool: SqlitePool,
-    file_identity: FileIdentity,
+    file_identity: std::sync::Arc<FileIdentity>,
     instance_id: LocalDatabaseInstanceId,
 }
 
@@ -439,8 +440,18 @@ fn verify_file_identity(
             "SQLite database canonical path changed",
         ));
     }
-    let actual = FileIdentity::from_path(location.path())?;
-    if &actual != expected {
+    // Closing an extra descriptor for the database can release POSIX locks
+    // held by SQLite on another descriptor in this process.
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        let actual = fs::symlink_metadata(location.path())?;
+        let pinned = expected.as_file().metadata()?;
+        (actual.dev(), actual.ino()) != (pinned.dev(), pinned.ino())
+    };
+    #[cfg(not(unix))]
+    let changed = &FileIdentity::from_path(location.path())? != expected;
+    if changed {
         return Err(invalid_sqlite_location(
             "SQLite database filesystem identity changed",
         ));
@@ -528,7 +539,7 @@ pub async fn open_existing_sqlite_with_max(
     Ok(ExistingSqliteDatabase {
         location,
         pool,
-        file_identity,
+        file_identity: file_identity.into(),
         instance_id,
     })
 }
@@ -664,3 +675,8 @@ pub async fn migrate_local(pool: &SqlitePool) -> Result<(), sqlx_core::migrate::
 
 #[cfg(feature = "sqlite")]
 mod sqlite_pin;
+
+#[cfg(feature = "sqlite")]
+mod sqlite_watch;
+#[cfg(feature = "sqlite")]
+pub use sqlite_watch::SqliteChangeWatch;

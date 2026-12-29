@@ -44,7 +44,13 @@ struct ItemDetailFieldRow: View {
     }
 
     private var labelText: some View {
-        Text(label).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).foregroundStyle(.secondary)
+            if let mode = field.signInLabel {
+                Text(strings(mode)).font(.caption.weight(.medium))
+                    .accessibilityIdentifier("detail.signIn.\(field.key)")
+            }
+        }
     }
 
     private var valueAndActions: some View {

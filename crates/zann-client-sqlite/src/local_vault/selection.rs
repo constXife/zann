@@ -106,8 +106,11 @@ impl LocalVault {
         let vault = preferred_vault(&self.runtime, &pool, target, &vaults)?;
         *storage = Some(target);
         *selected_vault = vault;
+        drop(selected_vault);
+        drop(storage);
+        drop(key);
         self.item_reads.cancel_all();
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(())
     }
 }

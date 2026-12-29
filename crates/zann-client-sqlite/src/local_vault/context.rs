@@ -2,6 +2,18 @@
 use super::*;
 
 impl LocalVault {
+    /// The write lease excludes browser reads through their delivery callback.
+    /// No compiled URLs or patterns survive the session they were opened in.
+    pub(super) fn advance_context(&self) {
+        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.cancel_login_worker();
+        // Device recovery can invalidate the session inside the vault runtime.
+        // Let Tokio run cancellation while we drain the page holding the key.
+        tokio::task::block_in_place(|| {
+            *self.login_matchers.blocking_lock() = Default::default();
+        });
+    }
+
     pub(super) fn check_context_generation(&self, expected: u64) -> LocalResult<()> {
         self.verify_database()?;
         if self.context_generation.load(Ordering::SeqCst) != expected {
@@ -56,7 +68,7 @@ impl LocalVault {
         *self.storage_id.lock().expect("lock poisoned") = Some(id);
         *self.vault_id.lock().expect("lock poisoned") = selected_vault;
         self.item_reads.cancel_all();
-        self.context_generation.fetch_add(1, Ordering::SeqCst);
+        self.activate_selection();
         Ok(())
     }
 }

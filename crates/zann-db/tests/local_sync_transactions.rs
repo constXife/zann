@@ -632,6 +632,13 @@ async fn bounded_projection_readers_reject_oversized_sqlite_bodies_before_decode
     .execute(&fixture.pool)
     .await
     .expect("install oversized vault storage id");
+    // A malformed identifier must fail closed even when an indexed lookup
+    // would otherwise report the requested vault as absent.
+    expect_corrupt_projection(
+        LocalVaultRepo::new(&fixture.pool)
+            .get_by_id_bounded(fixture.scope.storage_id, fixture.scope.vault_id)
+            .await,
+    );
     expect_corrupt_projection(
         LocalVaultRepo::new(&fixture.pool)
             .exists_bounded(fixture.scope.storage_id, fixture.scope.vault_id)
@@ -1713,6 +1720,22 @@ async fn cache_key_fingerprint_batch_preflights_corrupt_catalog_before_any_updat
     .execute(&pool)
     .await
     .expect("install oversized catalog envelope");
+
+    let repo = LocalVaultRepo::new(&pool);
+    expect_corrupt_projection(
+        repo.get_by_id_bounded(scopes[1].storage_id, scopes[1].vault_id)
+            .await,
+    );
+    assert!(repo
+        .get_by_id_bounded(scopes[0].storage_id, scopes[0].vault_id)
+        .await
+        .expect("unaffected vault")
+        .is_some());
+    assert!(repo
+        .get_by_id_bounded(scopes[0].storage_id, Uuid::now_v7())
+        .await
+        .expect("missing vault")
+        .is_none());
 
     let error = LocalVaultRepo::new(&pool)
         .bind_cache_key_fingerprints(&storage_proof(&storage), &bindings)
