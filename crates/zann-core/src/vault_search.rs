@@ -393,10 +393,10 @@ mod tests {
     fn schema_masked_card_values_are_not_searchable_as_notes() {
         let payload = EncryptedPayload::from_bytes(
             br#"{"v":1,"typeId":"card","fields":{"number":{"kind":"note","value":"hiddenmarker"},"notes":{"kind":"note","value":"publicmarker"}}}"#,
-        ).unwrap();
+        ).expect("valid card payload");
         let find = |term| {
             VaultQuery::new(term, BTreeMap::new())
-                .unwrap()
+                .expect("nonempty search term")
                 .payload_match("", "", "card", &payload, |_| None)
         };
         assert_eq!(find("hiddenmarker"), None);
