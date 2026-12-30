@@ -6,7 +6,7 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::Path,
 };
-use zann_client::app::website_icons::{self, WebsiteIcon};
+use zann_client::app::local::{item_icon_thumbnail, WebsiteIcon};
 
 const MAX_BYTES: u64 = 10_000_000;
 
@@ -59,7 +59,7 @@ pub(super) fn read(path: &Path) -> Result<WebsiteIcon, String> {
         }
         _ => return Err(t("create.iconLimits")),
     };
-    website_icons::thumbnail(rgba).ok_or_else(|| t("create.iconReadFailed"))
+    item_icon_thumbnail(rgba).ok_or_else(|| t("create.iconReadFailed"))
 }
 
 fn heic(bytes: &[u8]) -> Result<RgbaImage, String> {

@@ -3,9 +3,8 @@ mod file;
 use super::*;
 use cosmic::dialog::file_chooser;
 use std::time::{Duration, Instant};
-use zann_client::app::{
-    local::{SessionCancellationHandle, SessionOperation},
-    website_icons::{self, IconError, WebsiteIcon},
+use zann_client::app::local::{
+    download_website_icons, IconError, SessionCancellationHandle, SessionOperation, WebsiteIcon,
 };
 use zann_core::ItemIcon;
 
@@ -131,7 +130,7 @@ impl State {
                 };
                 return Outcome::IconTask(cosmic::task::future(async move {
                     let result = match operation {
-                        Some((address, op)) => website_icons::download(&address, op)
+                        Some((address, op)) => download_website_icons(&address, op)
                             .await
                             .map(|icons| icons.into_iter().map(Choice::from).collect())
                             .map_err(failure),
@@ -249,7 +248,7 @@ mod tests {
         editor.update(Message::Icon(Action::Open));
         assert!(!editor.can_submit());
         let _ = editor.view();
-        let candidate = website_icons::thumbnail(image::RgbaImage::from_pixel(
+        let candidate = zann_client::app::local::item_icon_thumbnail(image::RgbaImage::from_pixel(
             32,
             32,
             image::Rgba([10, 20, 30, 255]),
