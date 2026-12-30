@@ -305,7 +305,14 @@ impl cosmic::Application for App {
                     .nav_header()
                     .map(|message| cosmic::Action::App(Message::Vault(message))),
             )
-            .push(nav);
+            .push(nav)
+            .push(widget::divider::horizontal::default())
+            .push(
+                widget::button::text(t("common.settings"))
+                    .leading_icon(widget::icon::from_name("preferences-system-symbolic"))
+                    .width(Length::Fill)
+                    .on_press(cosmic::Action::App(Message::OpenSettings)),
+            );
 
         Some(
             widget::container(column)
@@ -491,6 +498,7 @@ impl cosmic::Application for App {
                 };
             }
             Message::Tray(tray::Event::Open) => return self.show_window(None),
+            Message::Tray(tray::Event::Lock) => return self.execute_command(Action::Lock),
             Message::Tray(tray::Event::Quit) => return self.quit(),
             Message::ShowWindow(activation_token) => {
                 return self.show_window(activation_token);
@@ -516,6 +524,7 @@ impl cosmic::Application for App {
                     ..
                 } = &mut self.shell
                 {
+                    vault.reset_input();
                     vault.hide_editor_revealed();
                 }
                 let (pending, platform_prompt) = match &self.shell {
@@ -732,7 +741,8 @@ impl App {
         let load = settings::State::load(session);
         let data_root = session.database_location().client_root().to_path_buf();
         let parked = std::mem::replace(screen, Screen::Welcome);
-        if let Screen::Vault(vault) = parked {
+        if let Screen::Vault(mut vault) = parked {
+            vault.reset_input();
             *screen = Screen::Settings {
                 state: Box::new(settings::State::new(preferences, close_to_tray, data_root)),
                 vault,

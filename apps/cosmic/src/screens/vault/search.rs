@@ -3,6 +3,17 @@ use super::*;
 
 impl State {
     pub(super) fn update_search(&mut self, message: Message, session: &Session) -> Outcome {
+        if self.trash.active()
+            && matches!(
+                message,
+                Message::ClearFilters
+                    | Message::ClearQuery
+                    | Message::LoadMore
+                    | Message::ListScrolled { .. }
+            )
+        {
+            return Outcome::None;
+        }
         match message {
             Message::DateFilter(action) => {
                 if !self.can_focus_search() {
@@ -93,6 +104,7 @@ impl State {
             Message::ChooseFolder(index) if self.can_focus_search() => {
                 if let Some(filter) = self.results.folders.get(index) {
                     self.results.folder = filter.clone();
+                    self.batch = Default::default();
                     self.results.filters_open = false;
                     self.results.cursor = None;
                     self.saved_outside = None;
@@ -104,6 +116,7 @@ impl State {
             }
             Message::AllMatches | Message::ShowSaved if self.can_focus_search() => {
                 self.results.folder = FolderFilter::Any;
+                self.batch = Default::default();
                 self.results.cursor = None;
                 self.nav.activate_position(0);
                 self.reconcile_selection();
@@ -276,6 +289,7 @@ impl State {
     }
 
     pub(super) fn request_search(&mut self, delay: Duration) -> Task<Message> {
+        self.batch = Default::default();
         self.busy = false; // Superseded pagination no longer owns the list.
         self.list_generation = self.list_generation.wrapping_add(1);
         let generation = self.list_generation;

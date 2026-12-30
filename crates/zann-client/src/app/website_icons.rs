@@ -2,6 +2,7 @@
 //! browser profile are available to this operation.
 mod discovery;
 mod raster;
+pub use raster::thumbnail;
 mod transport;
 
 use super::SessionOperation;

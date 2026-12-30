@@ -20,9 +20,18 @@ pub(super) fn decode(bytes: &[u8]) -> Option<WebsiteIcon> {
     limits.max_image_height = Some(2048);
     limits.max_alloc = Some(32 * 1024 * 1024);
     reader.limits(limits);
-    let mut source = reader.decode().ok()?.into_rgba8();
+    let source = reader.decode().ok()?.into_rgba8();
     let (width, height) = source.dimensions();
     if width.min(height) < 8 || width.max(height) > 3 * width.min(height) {
+        return None;
+    }
+    thumbnail(source)
+}
+
+/// Render a decoded, bounded local image or a validated website candidate.
+pub fn thumbnail(mut source: RgbaImage) -> Option<WebsiteIcon> {
+    let (width, height) = source.dimensions();
+    if width.min(height) == 0 || u64::from(width) * u64::from(height) > 40_000_000 {
         return None;
     }
     // Filter in premultiplied color to avoid dark fringes on transparent logos.
@@ -34,7 +43,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<WebsiteIcon> {
     }
     let side = ItemIcon::SIDE;
     let scale = |d: u32| (d * side + width.max(height) / 2) / width.max(height);
-    let (w, h) = (scale(width), scale(height));
+    let (w, h) = (scale(width).max(1), scale(height).max(1));
     let mut small = imageops::resize(&source, w, h, imageops::FilterType::Lanczos3);
     if !small.pixels().any(|p| p[3] > 0) {
         return None;

@@ -64,6 +64,7 @@ impl State {
     }
 
     pub(super) fn clear_selection(&mut self) {
+        self.batch = Default::default();
         self.selection.cancel();
         self.selection.id = None;
         self.detail = None;
@@ -80,6 +81,7 @@ impl State {
     }
 
     pub(super) fn install_detail(&mut self, detail: Detail) {
+        self.batch = Default::default();
         self.selection.cancel();
         self.selection.id = Some(detail.id.clone());
         self.detail = Some(detail);
@@ -87,6 +89,7 @@ impl State {
     }
 
     pub(super) fn reset_detail_interactions(&mut self) {
+        self.held = false;
         self.selection.just_saved = false;
         self.copy_generation = self.copy_generation.wrapping_add(1);
         self.reveal_generation = self.reveal_generation.wrapping_add(1);
@@ -96,6 +99,7 @@ impl State {
     }
 
     pub(super) fn load_detail(&mut self, id: String, session: &Session) -> Task<Message> {
+        self.batch = Default::default();
         self.selection.cancel();
         self.selection.id = Some(id.clone());
         self.reset_detail_interactions();

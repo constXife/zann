@@ -24,6 +24,7 @@ use crate::i18n::{has, t};
 
 mod autofill;
 mod fields;
+pub mod icons;
 use fields::field_row;
 use zann_ui_core::item_editor::{MatchMode, MatchRules};
 
@@ -53,12 +54,14 @@ pub struct State {
     multiline: Vec<Option<widget::text_editor::Content>>,
     busy: bool,
     error: Option<String>,
+    icons: icons::Picker,
     generator: generator::State,
     generator_field: Option<usize>,
 }
 
 #[derive(Clone)]
 pub enum Message {
+    Icon(icons::Action),
     Name(String),
     Folder(String),
     SetRules(usize, MatchRules),
@@ -85,6 +88,7 @@ pub enum Message {
 impl fmt::Debug for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Icon(_) => formatter.write_str("Icon(<redacted>)"),
             Self::Name(_) => formatter.write_str("Name(<redacted>)"),
             Self::Folder(_) => formatter.write_str("Folder(<redacted>)"),
             Self::SetRules(_, rules) => formatter.debug_tuple("SetRules").field(rules).finish(),
@@ -135,6 +139,7 @@ impl fmt::Debug for Message {
 pub enum Outcome {
     None,
     Cancel,
+    IconTask(cosmic::iced::Task<Message>),
     Submit(SaveRequest),
 }
 
@@ -176,6 +181,7 @@ impl State {
             multiline,
             busy: false,
             error: None,
+            icons: icons::Picker::default(),
             generator: generator::State::default(),
             generator_field: None,
         }
@@ -191,7 +197,7 @@ impl State {
     }
 
     pub(super) fn can_submit(&self) -> bool {
-        !self.busy && !self.confirming && self.generator_field.is_none()
+        !self.busy && !self.confirming && self.generator_field.is_none() && !self.icons.open
     }
 
     pub fn is_busy(&self) -> bool {
@@ -224,6 +230,13 @@ impl State {
                 _ => Outcome::None,
             };
         }
+        if self.icons.open && matches!(message, Message::Cancel) {
+            self.icons = Default::default();
+            return Outcome::None;
+        }
+        if self.icons.open && !matches!(message, Message::Icon(_)) {
+            return Outcome::None;
+        }
         self.dirty |= match &message {
             Message::Name(value) => value != &self.name,
             Message::Folder(value) => value != &self.folder,
@@ -240,6 +253,7 @@ impl State {
             _ => false,
         };
         match message {
+            Message::Icon(action) => return self.update_icon(action),
             Message::Name(value) => self.name = value,
             Message::Folder(value) => self.folder = value,
             Message::SetRules(slot, rules) => {
@@ -447,6 +461,9 @@ impl State {
                     .width(Length::Shrink),
             );
         }
+        if self.icons.open {
+            return self.icons_view();
+        }
         let type_ids: Vec<_> = editable_field_schemas()
             .map(|(type_id, _)| type_id.as_str())
             .collect();
@@ -466,7 +483,8 @@ impl State {
             }
             Mode::Edit(_) => t("create.itemEditHeader"),
         };
-        let header_row = widget::row::with_capacity(2)
+        let header_row = widget::row::with_capacity(3)
+            .push(self.icon_button())
             .push(widget::container(widget::text::title4(heading)).width(Length::Fill))
             .push(widget::dropdown(type_labels, selected_type, move |index| {
                 Message::Type(type_ids[index].to_string())

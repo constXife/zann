@@ -144,7 +144,7 @@ impl State {
                 }
             }
             Message::SyncNow => {
-                if self.switching_context || self.progress.running {
+                if self.switching_context || self.progress.running || self.trash.active() {
                     return Outcome::None;
                 }
                 if self.progress.awaiting_first && self.selected_storage_id().is_none() {

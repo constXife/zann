@@ -83,7 +83,7 @@ Ubuntu / Debian:
 ```bash
 sudo apt-get update
 sudo apt-get install -y build-essential git pkg-config libssl-dev \
-  libwayland-dev wayland-protocols libxkbcommon-dev libudev-dev \
+  libwayland-dev wayland-protocols libxkbcommon-dev libheif-dev libudev-dev \
   libdbus-1-dev dbus libexpat1-dev libfontconfig1-dev libfreetype6-dev \
   libgl1-mesa-dev libvulkan1
 ```
@@ -92,7 +92,7 @@ Fedora:
 
 ```bash
 sudo dnf install gcc gcc-c++ make git pkgconf-pkg-config openssl-devel \
-  wayland-devel wayland-protocols-devel libxkbcommon-devel systemd-devel \
+  wayland-devel wayland-protocols-devel libxkbcommon-devel libheif-devel systemd-devel \
   dbus-devel dbus expat-devel fontconfig-devel freetype-devel \
   mesa-libGL-devel vulkan-loader
 ```
@@ -101,7 +101,7 @@ Arch Linux:
 
 ```bash
 sudo pacman -S --needed base-devel git pkgconf openssl wayland wayland-protocols \
-  libxkbcommon systemd-libs dbus expat fontconfig freetype2 libglvnd vulkan-icd-loader
+  libxkbcommon libheif systemd-libs dbus expat fontconfig freetype2 libglvnd vulkan-icd-loader
 ```
 
 Then, from the repository root:
@@ -199,6 +199,19 @@ System high contrast takes precedence.
 - `Ctrl+N` creates an item, `Ctrl+E` edits the selection, `Ctrl+R` syncs and
   `Ctrl+F` focuses search. `Ctrl+L` locks, `Ctrl+,` opens settings and `Ctrl+Q`
   quits. The application menu shows these same commands and shortcuts.
+- Settings stays pinned below the sidebar. The tray menu offers Open, Lock and Quit.
+- The arrow beside + opens the type menu. Click the icon in the editor to choose
+  a PNG, JPEG or HEIC file, or find website icons. The latter contacts the
+  public HTTPS origin only after you request it. Choose a preview and save
+  the draft to sync the icon with the item.
+- Hold F8 to reveal masked fields temporarily in the detail pane or history.
+  Website rows have separate copy and open-in-browser buttons.
+- Ctrl-click toggles rows, Shift-click selects a range and Ctrl+A in the list
+  selects matches across all pages. Escape clears the selection. Right-click
+  a row for actions or press Delete to move the selection to Trash.
+  Restore or permanently delete from Trash. Empty Trash includes all deleted
+  items in the current vault, even those hidden by filters. Upgrade the server
+  (migration 0007) and other clients before permanent deletion.
 - Use ↑ and ↓ in search, then Enter to open the highlighted result.
   The filter beside search lists folders in the loaded results.
 - `Alt+1`, `Alt+2` and `Alt+3` copy the selected username, password or

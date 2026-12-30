@@ -49,7 +49,8 @@ The current surface covers:
   `crates/zann-server/src/domains/sync/http/v1/site_icons.rs` binds the
   authenticated account, vault and host to encrypted storage. The server
   enforces vault read access and keeps each account's collection private.
-- Item deletion passes through `crates/zann-ffi/src/trash.rs` and
+- Item deletion from `apps/cosmic/src/screens/vault/trash.rs` or
+  `crates/zann-ffi/src/trash.rs` passes through
   `crates/zann-client-sqlite/src/local_vault/trash.rs`. Scope and confirmed row
   revisions bind single items, selected groups and vault-wide emptying.
   Moves and restores validate every target and write all changes and sync
@@ -61,11 +62,13 @@ The current surface covers:
   prevents resurrection of the resulting payload-free deletion generation.
   Offline clients learn of the purge on sync. Prior exports, snapshots and
   backups remain independent copies.
-- User-selected item icons. `apps/apple/Zann/Vault/ItemIconImage.swift` bounds
+- User-selected item icons. `apps/apple/Zann/Vault/ItemIconImage.swift` and
+  `apps/cosmic/src/screens/editor/icons/file.rs` bound
   local input files and decoded dimensions before producing a thumbnail.
   The Apple `WebsiteIconPicker` and `WebsiteIconLookup` pass an explicitly
   confirmed site through `crates/zann-ffi/src/website_icons.rs` to
-  `crates/zann-client/src/app/website_icons/`. Requests start at the public
+  `crates/zann-client/src/app/website_icons/`. The COSMIC editor calls that
+  same service directly on Find icons. Requests start at the public
   HTTPS origin root without credentials, cookies, login paths or query strings.
   DNS addresses are checked and pinned. Redirects, manifest and images stay
   on the same origin. Download count, bytes, time and image dimensions are bounded.

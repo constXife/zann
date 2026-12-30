@@ -234,6 +234,7 @@
     "affects": "Затронет {count} записей"
   },
   "items": {
+    "holdReveal": "Удерживайте F8, чтобы показать все значения",
     "copyField": "Скопировать: {field}",
     "openWebsite": "Открыть сайт",
     "websiteOpenFailed": "Не удалось открыть сайт.",
@@ -269,6 +270,8 @@
     "restore": "Восстановить",
     "trashFailed": "Не удалось изменить корзину",
     "deleteForever": "Удалить навсегда",
+    "emptyTrashAlready": "Корзина уже пуста",
+    "selectAll": "Выбрать все результаты",
     "emptyTrash": "Очистить корзину",
     "moveToTrash": "В корзину",
     "selectionCount": "Выбрано записей — {count}",
