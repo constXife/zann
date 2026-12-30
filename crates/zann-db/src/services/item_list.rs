@@ -71,10 +71,9 @@ fn build_preview(
     payload: Option<&EncryptedPayload>,
     reason: Option<SearchMatch>,
 ) -> (ItemPreview, Option<String>) {
-    let subtitle = if reason.is_none() {
-        payload.and_then(|p| item_subtitle(&item.type_id, p))
-    } else {
-        None
+    let subtitle = match reason {
+        None | Some(SearchMatch::Metadata) => payload.and_then(|p| item_subtitle(&item.type_id, p)),
+        Some(SearchMatch::Fields(_) | SearchMatch::Note) => None,
     };
     let host = payload
         .and_then(|p| zann_autofill::LoginMatcher::login_site(p).ok())
@@ -88,6 +87,7 @@ fn build_preview(
         type_id: item.type_id,
         subtitle,
         search_match: reason,
+        custom_icon: payload.and_then(zann_core::ItemIcon::from_payload),
         favicon_rgba: None,
         card_network,
         sync_status: item.sync_status,

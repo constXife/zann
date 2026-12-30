@@ -47,12 +47,14 @@ impl LocalVault {
                 .items
                 .into_iter()
                 .map(|item| ItemSummary {
+                    revision: item.updated_at.to_rfc3339(),
                     id: item.id.to_string(),
                     title: item.name,
                     path: item.path,
                     type_id: item.type_id,
                     subtitle: item.subtitle,
                     search_match: item.search_match,
+                    custom_icon: item.custom_icon,
                     favicon_rgba: item.favicon_rgba,
                     card_network: item.card_network,
                     deleted: item.deleted_at.is_some(),

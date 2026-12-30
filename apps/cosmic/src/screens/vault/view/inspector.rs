@@ -17,11 +17,11 @@ impl State {
                 .into(),
             (None, Some(history), _) => history.view().map(Message::History),
             (None, None, Some(detail)) => {
-                let favicon = self
+                let raster = self
                     .items
                     .iter()
                     .find(|row| row.summary.id == detail.id)
-                    .and_then(|row| row.favicon.as_ref());
+                    .and_then(|row| row.raster.as_ref());
                 let folder = zann_ui_core::folder_of(&detail.path)
                     .map(str::to_owned)
                     .unwrap_or_else(|| t("nav.noFolder"));
@@ -51,7 +51,7 @@ impl State {
                     widget::text::title3(display_title).into()
                 };
                 let heading = widget::row::with_capacity(2)
-                    .push(item_icon(&detail.type_id, favicon, 40))
+                    .push(item_icon(&detail.type_id, raster, 40))
                     .push(
                         widget::column::with_capacity(2)
                             .push(title_widget)

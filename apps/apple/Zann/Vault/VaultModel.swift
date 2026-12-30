@@ -76,7 +76,17 @@ final class VaultModel: ObservableObject {
     @Published private(set) var detail: Detail?
     @Published private(set) var detailLoading = false
 
-    var canEdit: Bool { history == nil && detail != nil && detail?.id == selectedItemID && !switching && contextReady }
+    var selectedRow: ItemSummary? { visibleItems.first { $0.id == selectedItemID } }
+    var canEdit: Bool {
+        selectedRow?.deleted == false && detail?.id == selectedItemID && history == nil &&
+        !switching && contextReady && !changingTrash && trashPrompt == nil
+    }
+
+    @Published var trashPrompt: TrashPrompt?
+    @Published private(set) var changingTrash = false
+    var canChangeTrash: Bool {
+        contextReady && !switching && !syncing && !changingTrash && editor == nil && history == nil && trashPrompt == nil
+    }
     @Published private(set) var error: String?
 
     @Published var categoryID: String {
@@ -217,7 +227,7 @@ final class VaultModel: ObservableObject {
         autoSync = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if !self.switching, self.contextReady, let ticket = self.schedule.takeDue() {
+                if !self.switching, !self.changingTrash, self.trashPrompt == nil, self.contextReady, let ticket = self.schedule.takeDue() {
                     await self.start(ticket).value
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -240,6 +250,7 @@ final class VaultModel: ObservableObject {
     /// The vault is locking: nothing more is due, and a sync still running
     /// (which the core's lock cancels) schedules nothing.
     func stopAutoSync() {
+        trashPrompt = nil
         discardHistory()
         contextGeneration += 1
         syncRunID = nil
@@ -253,7 +264,7 @@ final class VaultModel: ObservableObject {
 
     /// Syncs now, or waits for the sync already running.
     func sync() async {
-        guard !switching, contextReady else { return }
+        guard !changingTrash, trashPrompt == nil, !switching, contextReady else { return }
         let wanted = storageID
         if let running, syncingStorageID != wanted {
             await running.value
@@ -437,7 +448,7 @@ final class VaultModel: ObservableObject {
     /// selected. If its items cannot load, the core goes back to the vault
     /// on screen, so the picker and the list keep agreeing.
     func selectVault(_ id: String) async {
-        guard id != vaultID, editor == nil, history?.restoring != true, !switching, contextReady else { return }
+        guard !changingTrash, trashPrompt == nil, id != vaultID, editor == nil, history?.restoring != true, !switching, contextReady else { return }
         contextGeneration += 1
         switching = true
         listGeneration += 1
@@ -480,7 +491,7 @@ final class VaultModel: ObservableObject {
     /// Switches only registered storage contexts. A refused switch keeps the
     /// current list; a committed context whose reads fail never shows old data.
     func selectStorage(_ id: String) async {
-        guard id != storageID, editor == nil, history?.restoring != true, !switching else { return }
+        guard !changingTrash, trashPrompt == nil, id != storageID, editor == nil, history?.restoring != true, !switching else { return }
         guard let target = storages.first(where: { $0.id == id }) else { return }
         contextGeneration += 1
         switching = true
@@ -544,7 +555,7 @@ final class VaultModel: ObservableObject {
     /// A new item of `typeID`, or of the type zann-ui-core picks for the
     /// selected category.
     func startCreating(typeID: String? = nil) {
-        guard history == nil, editor == nil, !switching, contextReady, vaultID != nil else { return }
+        guard !changingTrash, trashPrompt == nil, history == nil, editor == nil, !switching, contextReady, vaultID != nil else { return }
         let type = typeID ?? createTypeForCategory(categoryId: categoryID)
         open { try ItemEditorModel.create(typeID: type) }
     }
@@ -591,6 +602,55 @@ final class VaultModel: ObservableObject {
         guard let editor, let item = await editor.save(with: core) else { return }
         self.editor = nil
         await didWriteItem(item.id)
+    }
+
+    func requestTrash(_ request: TrashRequest) async {
+        guard canChangeTrash, let storageID, let vaultID,
+              let vault = vaults.first(where: { $0.id == vaultID }) else { return }
+        let generation = contextGeneration
+        let core = core
+        changingTrash = true
+        defer { changingTrash = false }
+        let result = await BlockingCore.run {
+            Result { try request.prepare(core, storage: storageID, vault: vault) }
+        }
+        guard generation == contextGeneration else { return }
+        switch result {
+        case .success(let prompt):
+            if prompt.needsConfirmation { trashPrompt = prompt }
+            else { await applyTrash(prompt) }
+        case .failure(let failure):
+            trashPrompt = .failure(failure, storage: storageID, vault: vault)
+        }
+    }
+
+    func confirmTrash(_ prompt: TrashPrompt) async {
+        guard !changingTrash, prompt.storage == storageID, prompt.vault.id == vaultID,
+              !switching, contextReady, !syncing, editor == nil, history == nil else { return }
+        trashPrompt = nil
+        changingTrash = true
+        defer { changingTrash = false }
+        await applyTrash(prompt)
+    }
+
+    private func applyTrash(_ prompt: TrashPrompt) async {
+        guard let action = prompt.action else { return }
+        let generation = contextGeneration
+        let core = core
+        let result = await BlockingCore.run {
+            Result { try core.changeTrash(storage: prompt.storage, vault: prompt.vault.id, action: action) }
+        }
+        guard generation == contextGeneration else { return }
+        switch result {
+        case .success:
+            schedule.localChange()
+            if prompt.targets(selectedItemID) { show(nil) }
+            await refreshLocalContents()
+            await refreshSyncState()
+        case .failure(let failure):
+            await refreshLocalContents()
+            trashPrompt = .failure(failure, storage: prompt.storage, vault: prompt.vault)
+        }
     }
 
     private func didWriteItem(_ id: String) async {
@@ -725,7 +785,7 @@ final class VaultModel: ObservableObject {
         counts = page.counts
         totalCount = page.totalCount
         categories = scope.map { categoryViews(counts: counts, scope: $0) } ?? []
-        if appliedFilter == .all { folders = buildFolderTree(items: items) }
+        if appliedFilter == .all { folders = buildFolderTree(items: listMetadata) }
         refreshVisible()
     }
 
@@ -832,12 +892,23 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// Filtering and folder projection only need metadata. Avoid serializing the
+    /// loaded pages of pixels back across UniFFI on every search keystroke.
+    private var listMetadata: [ItemSummary] {
+        items.map { item in
+            var metadata = item
+            metadata.customIconRgba = nil
+            metadata.faviconRgba = nil
+            return metadata
+        }
+    }
+
     private func refreshVisible() {
         // The core's matches already answer the applied query; a newer one
         // narrows them until the core answers it.
         let narrowing = wantedFilter.text == appliedFilter.text ? "" : query
         let filter = ItemFilterFfi(categoryId: categoryID, folder: folder, query: narrowing)
-        visibleItems = updatedRange != appliedFilter.updated ? [] : filterItems(items: items, filter: filter).map { items[Int($0)] }
+        visibleItems = updatedRange != appliedFilter.updated ? [] : filterItems(items: listMetadata, filter: filter).map { items[Int($0)] }
         if let selectedItemID, !visibleItems.contains(where: { $0.id == selectedItemID }) {
             select(nil)
         }

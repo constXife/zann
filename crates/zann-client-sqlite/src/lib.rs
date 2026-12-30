@@ -706,6 +706,7 @@ impl SqliteSyncStore {
                 .collect::<Result<Vec<_>, SyncStoreError>>()?;
             changes.push(
                 PullChange::new(local_scope, expected, item, history)
+                    .and_then(|row| row.with_purge(change.is_purge()))
                     .map_err(map_local_sync_error)?
                     .with_passkey_rp(change.item().passkey_rp_id().map(str::to_string)),
             );

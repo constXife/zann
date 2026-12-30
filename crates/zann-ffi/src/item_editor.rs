@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use zann_ui_core::item_editor::{
-    editable_field_schemas, DraftError, DraftField, FieldDefinition, FieldKind, ItemDraft,
+    editable_field_schemas, DraftError, DraftField, FieldDefinition, FieldKind, ItemDraft, ItemIcon,
 };
 
 use crate::{CoreError, CoreResult, ItemCreate, ItemDetail, ItemUpdate};
@@ -155,6 +155,11 @@ impl DraftFieldFfi {
     }
 }
 
+#[uniffi::export]
+pub fn item_icon_side() -> u32 {
+    ItemIcon::SIDE
+}
+
 #[derive(uniffi::Object)]
 pub struct ItemDraftFfi(Mutex<ItemDraft>);
 
@@ -221,6 +226,29 @@ impl ItemDraftFfi {
     /// Returns whether the untouched template fields were replaced.
     pub fn set_type(&self, type_id: String) -> CoreResult<bool> {
         Ok(self.0.lock().expect("lock poisoned").set_type(type_id)?)
+    }
+
+    pub fn icon_website(&self) -> Option<String> {
+        self.0.lock().expect("lock poisoned").icon_website()
+    }
+
+    pub fn custom_icon_rgba(&self) -> Option<Vec<u8>> {
+        self.0
+            .lock()
+            .expect("lock poisoned")
+            .custom_icon()
+            .map(ItemIcon::into_rgba)
+    }
+
+    pub fn set_custom_icon_rgba(&self, pixels: Option<Vec<u8>>) -> CoreResult<()> {
+        let icon = pixels
+            .map(|bytes| {
+                ItemIcon::from_rgba(bytes)
+                    .ok_or_else(|| CoreError::InvalidArgument("invalid icon dimensions".into()))
+            })
+            .transpose()?;
+        self.0.lock().expect("lock poisoned").set_custom_icon(icon);
+        Ok(())
     }
 
     pub fn fields(&self) -> Vec<DraftFieldFfi> {

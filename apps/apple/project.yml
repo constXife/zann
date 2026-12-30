@@ -120,8 +120,13 @@ targets:
       - path: Zann/Vault
         includes:
           - VaultModel.swift
+          - TrashRequest.swift
           - ItemEditorModel.swift
           - ItemEditorView.swift
+          - ItemEditorHeading.swift
+          - WebsiteIconPicker.swift
+          - WebsiteIconLookup.swift
+          - ItemIconImage.swift
           - ItemEditorLocation.swift
           - FieldEditorRow.swift
           - GeneratorView.swift

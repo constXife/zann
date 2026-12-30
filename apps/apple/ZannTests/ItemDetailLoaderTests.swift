@@ -8,7 +8,7 @@ import ZannCoreKit
 
 @MainActor final class ItemDetailLoaderTests: XCTestCase {
     private nonisolated static func card(_ id: String) -> ItemDetailViewFfi {
-        ItemDetailViewFfi(id: id, title: id, path: id, typeId: "login", fields: [])
+        ItemDetailViewFfi(id: id, title: id, path: id, typeId: "login", customIconRgba: nil, fields: [])
     }
 
     func testReplacementCancelsNativeOperationAndDropsLateSuccess() async throws {

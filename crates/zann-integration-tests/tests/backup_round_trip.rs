@@ -214,3 +214,27 @@ mod encrypted_backup_round_trip;
 mod passkey_backup_round_trip;
 
 mod account_access;
+
+mod trash_sync;
+
+fn enroll(
+    runtime: &tokio::runtime::Runtime,
+    root: &Path,
+    endpoint: &str,
+    email: &str,
+) -> Arc<LocalVault> {
+    use account_replicas::{add_account, client};
+    let credentials = Arc::new(Credentials::default());
+    let core = open_with_credentials(root, credentials.clone());
+    core.initialize_master_password("test device unlock password".into())
+        .unwrap();
+    add_account(
+        runtime,
+        &client(root, credentials),
+        &core,
+        endpoint,
+        email,
+        "test account encryption password",
+    );
+    core
+}

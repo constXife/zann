@@ -531,3 +531,37 @@ async fn migrated_schema_trigger_rejects_storage_update_into_a_full_catalog() {
         assert_eq!(count, expected);
     }
 }
+
+#[tokio::test]
+async fn purge_migration_preserves_queued_changes_and_their_original_bases() {
+    let pool = legacy_pool().await;
+    raw_sql(include_str!("../migrations/0005_item_metadata.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    raw_sql("INSERT INTO pending_changes(id,storage_id,vault_id,item_id,operation,path,name,type_id,base_seq,metadata)
+        VALUES(randomblob(16), randomblob(16), randomblob(16), randomblob(16), 3, 'dir/item', 'item', 'login', 42, '{}');
+        CREATE TEMP TABLE original AS SELECT * FROM pending_changes;").execute(&pool).await.unwrap();
+    raw_sql(include_str!("../migrations/0017_pending_purge.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    for sql in [
+        "SELECT * FROM original EXCEPT SELECT * FROM pending_changes",
+        "SELECT * FROM pending_changes EXCEPT SELECT * FROM original",
+    ] {
+        assert!(sqlx_core::query::query::<Sqlite>(sql)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .is_none());
+    }
+    raw_sql("UPDATE pending_changes SET operation=5")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(raw_sql("UPDATE pending_changes SET operation=6")
+        .execute(&pool)
+        .await
+        .is_err());
+}

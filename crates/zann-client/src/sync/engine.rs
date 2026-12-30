@@ -442,6 +442,7 @@ impl SyncEngine {
                         expected,
                         change.item,
                         change.history,
+                        change.purge,
                     ));
                 }
 

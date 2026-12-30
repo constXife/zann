@@ -72,7 +72,7 @@ struct ItemList: View {
     private var items: some View {
         List(vault.visibleItems, id: \.id, selection: selection) { item in
             HStack(spacing: 10) {
-                ItemIcon(typeID: item.typeId, faviconRgba: item.faviconRgba,
+                ItemIcon(typeID: item.typeId, customIconRgba: item.customIconRgba, faviconRgba: item.faviconRgba,
                          loginTitle: item.title, cardNetwork: item.cardNetwork)
                     .accessibilityHidden(true)
                 // The title names the item; the caption says who or where it
@@ -90,6 +90,10 @@ struct ItemList: View {
                 }
             }
             .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .contextMenu {
+                TrashActions(vault: vault, item: item, strings: strings)
+            }
             .tag(item.id)
             // Rows near the end load the next page, so scrolling reaches
             // every item.

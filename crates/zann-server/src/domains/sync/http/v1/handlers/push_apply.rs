@@ -15,6 +15,8 @@ use crate::domains::items::contract::{
 use zann_core::Identity;
 use zann_core::{ChangeOp, ChangeType, Item, SyncStatus};
 
+mod purge;
+
 pub(crate) struct ApplyChangeError {
     pub(crate) status: StatusCode,
     pub(crate) error: &'static str,
@@ -109,7 +111,7 @@ async fn load_bounded_item(
             AND octet_length(type_id)::BIGINT <= 128
             AND octet_length(checksum)::BIGINT = 64
             AND checksum ~ '^[0-9a-f]{64}$'
-            AND octet_length(payload_enc)::BIGINT BETWEEN 1 AND $3
+            AND (octet_length(payload_enc)::BIGINT BETWEEN 1 AND $3 OR (deleted_at IS NOT NULL AND octet_length(payload_enc)=0))
             AND (tags IS NULL OR octet_length(tags::text)::BIGINT <= 65536)
         ) AS within_bounds
         FROM items
@@ -348,11 +350,24 @@ pub(crate) async fn apply_change(
         let state = (item.sync_status, item.deleted_at.is_some());
         match operation {
             ChangeType::Create => {}
-            ChangeType::Update | ChangeType::Restore | ChangeType::Delete => {
+            ChangeType::Update | ChangeType::Restore | ChangeType::Delete | ChangeType::Purge => {
                 let Some(server_seq) = current_seq else {
                     return Ok(conflict_for_item(item, "generation_conflict", 0));
                 };
+                if item.payload_enc.is_empty() {
+                    return Ok(if operation == ChangeType::Purge {
+                        current_generation_applied(item, server_seq)
+                    } else {
+                        conflict_for_item(item, "item_purged", server_seq)
+                    });
+                }
                 match (operation, state) {
+                    // Offline Delete followed by Purge can coalesce against
+                    // the exact active generation before either is published.
+                    (
+                        ChangeType::Purge,
+                        (SyncStatus::Active, false) | (SyncStatus::Tombstone, true),
+                    ) => {}
                     (ChangeType::Update, (SyncStatus::Active, false))
                     | (ChangeType::Restore, (SyncStatus::Tombstone, true))
                     | (ChangeType::Delete, (SyncStatus::Active, false)) => {}
@@ -778,6 +793,9 @@ pub(crate) async fn apply_change(
             }
             item_version
         }
+        (ChangeType::Purge, Some(item)) => {
+            purge::apply(conn, &item, identity.user_id, device_id, now).await?
+        }
         (ChangeType::Delete, Some(mut item)) => {
             let actor = actor_snapshot(conn, identity, Some(device_id)).await;
             let history = zann_core::ItemHistory {
@@ -894,7 +912,7 @@ pub(crate) async fn apply_change(
     };
 
     let op = match operation {
-        ChangeType::Delete => ChangeOp::Delete,
+        ChangeType::Delete | ChangeType::Purge => ChangeOp::Delete,
         ChangeType::Update | ChangeType::Restore => ChangeOp::Update,
         ChangeType::Create => ChangeOp::Create,
     };
@@ -953,7 +971,7 @@ pub(crate) async fn apply_change(
         );
         db_error()
     })?;
-    let deleted_at = if operation == ChangeType::Delete {
+    let deleted_at = if matches!(operation, ChangeType::Delete | ChangeType::Purge) {
         Some(now.to_rfc3339())
     } else {
         None

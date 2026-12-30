@@ -69,8 +69,12 @@ struct ItemEditorView: View {
     }
 
     private var heading: some View {
-        Text(strings(editor.mode == .create ? "create.itemHeader" : "create.itemEditHeader"))
-            .font(.title2.bold())
+        ItemEditorHeading(editor: editor, faviconRgba: originalItem?.faviconRgba, strings: strings)
+    }
+
+    private var originalItem: ItemSummary? {
+        guard case .edit(let id) = editor.mode else { return nil }
+        return vault.visibleItems.first { $0.id == id && $0.typeId == editor.typeID }
     }
 
     private var fieldList: some View {
@@ -231,6 +235,7 @@ struct ItemEditorView: View {
         switch error {
         case .translated(let key): return strings(key)
         case .message(let message): return message
+        case .iconRead: return strings("create.iconReadFailed")
         }
     }
 

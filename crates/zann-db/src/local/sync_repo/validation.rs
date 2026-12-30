@@ -377,7 +377,7 @@ pub(super) fn validate_pending_fields(
                 return invalid("pending mutation proof has invalid provenance fields");
             }
         }
-        ChangeType::Delete => {
+        ChangeType::Delete | ChangeType::Purge => {
             if payload_enc.is_some()
                 || checksum.is_some()
                 || path.is_none()
@@ -490,7 +490,12 @@ pub(super) fn validate_applied_binding(
         return invalid("pending creation time does not match the local item revision");
     }
     match pending.operation {
-        ChangeType::Delete => {
+        ChangeType::Delete | ChangeType::Purge => {
+            if pending.operation == ChangeType::Purge
+                && (!proof.payload_enc.is_empty() || proof.path != proof.id.to_string())
+            {
+                return invalid("pending purge must be a scrubbed tombstone");
+            }
             let (Some(path), Some(name), Some(type_id), Some(base_seq)) = (
                 pending.path.as_deref(),
                 pending.name.as_deref(),
@@ -574,7 +579,7 @@ pub(super) fn validate_applied_server_version(
     match pending.operation {
         ChangeType::Create if item.version >= 1 => Ok(()),
         ChangeType::Create => invalid("applied create version must be positive"),
-        ChangeType::Update | ChangeType::Restore | ChangeType::Delete => {
+        ChangeType::Update | ChangeType::Restore | ChangeType::Delete | ChangeType::Purge => {
             let Some(base_seq) = pending.base_seq else {
                 return invalid("applied mutation lacks a pending base sequence");
             };

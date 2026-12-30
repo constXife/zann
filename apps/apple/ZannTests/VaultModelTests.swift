@@ -70,6 +70,72 @@ final class VaultModelTests: XCTestCase {
         XCTAssertEqual(model.visibleItems.count, 3)
     }
 
+    func testTrashRestoreAndPurgeRequireTheConfirmedRevision() async throws {
+        let model = try makeModel()
+        let original = try XCTUnwrap(model.visibleItems.first { $0.title == "Bank" })
+        model.select(original.id)
+        await model.requestTrash(.move(original))
+        XCTAssertNil(model.trashPrompt)
+        XCTAssertNil(model.selectedItemID)
+        XCTAssertEqual(model.visibleItems.count, 2)
+        model.categoryID = "trash"
+        let removed = try XCTUnwrap(model.visibleItems.first)
+        XCTAssertTrue(removed.deleted)
+        await model.requestTrash(.restore(removed))
+        XCTAssertTrue(model.visibleItems.isEmpty)
+        model.categoryID = "all"
+        let restored = try XCTUnwrap(model.visibleItems.first { $0.id == original.id })
+        await model.requestTrash(.move(restored))
+        model.categoryID = "trash"
+        let trashed = try XCTUnwrap(model.visibleItems.first)
+        await model.requestTrash(.purge(trashed))
+        let confirmation = try XCTUnwrap(model.trashPrompt)
+        XCTAssertTrue(confirmation.needsConfirmation)
+        XCTAssertEqual(model.visibleItems.count, 1)
+        await model.confirmTrash(confirmation)
+        XCTAssertNil(model.trashPrompt)
+        XCTAssertTrue(model.visibleItems.isEmpty)
+        XCTAssertThrowsError(try core.itemGet(id: original.id))
+    }
+
+    func testEmptyTrashIncludesRowsOutsideSearchAndAllowsCancel() async throws {
+        let model = try makeModel()
+        for row in model.visibleItems where row.typeId == "login" {
+            await model.requestTrash(.move(row))
+        }
+        model.categoryID = "trash"
+        model.query = "Bank"
+        await model.requestTrash(.empty)
+        let first = try XCTUnwrap(model.trashPrompt)
+        XCTAssertTrue(first.message(Strings(language: "en")).contains("2"))
+        model.trashPrompt = nil
+        model.query = ""
+        await model.refreshLocalContents()
+        XCTAssertEqual(model.visibleItems.count, 2)
+        await model.requestTrash(.empty)
+        let confirmation = try XCTUnwrap(model.trashPrompt)
+        await model.confirmTrash(confirmation)
+        XCTAssertTrue(model.visibleItems.isEmpty)
+        model.categoryID = "all"
+        XCTAssertEqual(model.visibleItems.map(\.typeId), ["note"])
+    }
+
+    func testPurgeRejectsStaleTargetsAndRollsBackWholeBatch() async throws {
+        let model = try makeModel()
+        for row in model.visibleItems {
+            await model.requestTrash(.move(row))
+        }
+        let storage = try XCTUnwrap(model.storageID)
+        let vault = try XCTUnwrap(model.vaultID)
+        let rows = try core.trashTargets(storage: storage, vault: vault)
+        let restored = try XCTUnwrap(rows.last)
+        try core.changeTrash(storage: storage, vault: vault, action: .restore(item: restored))
+        XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: vault, action: .purge(items: rows)))
+        XCTAssertEqual(try core.trashTargets(storage: storage, vault: vault).count, 2)
+        XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: UUID().uuidString, action: .purge(items: rows)))
+        for row in rows { XCTAssertNoThrow(try core.itemGet(id: row.id)) }
+    }
+
     func testCategoriesCountTheLoadedItems() throws {
         let model = try makeModel()
         let counts = Dictionary(uniqueKeysWithValues: model.categories.map { ($0.id, $0.count) })
@@ -132,6 +198,7 @@ final class VaultModelTests: XCTestCase {
         XCTAssertNil(model.searchMatchCount)
         try await settled(model)
         XCTAssertEqual(model.visibleItems.map(\.title), ["Hetzner"])
+        XCTAssertEqual(model.visibleItems.first?.caption, "root · Cloud")
         let counts = Dictionary(uniqueKeysWithValues: model.categories.map { ($0.id, $0.count) })
         XCTAssertEqual(counts["all"], 1)
         XCTAssertEqual(model.searchMatchCount, 1)
@@ -161,11 +228,11 @@ final class VaultModelTests: XCTestCase {
         model.query = "pin PUK"
         try await settled(model)
         XCTAssertEqual(model.visibleItems.map(\.title), ["Carrier"])
-        XCTAssertEqual(model.visibleItems.first?.caption, "Matched fields PIN and PUK")
+        XCTAssertEqual(model.visibleItems.first?.caption, "PIN · PUK")
         model.query = "lake"
         try await settled(model)
         XCTAssertEqual(model.visibleItems.map(\.title), ["Letter"])
-        XCTAssertEqual(model.visibleItems.first?.caption, "Match in note")
+        XCTAssertEqual(model.visibleItems.first?.caption, "In note")
         model.query = "451028"
         try await settled(model)
         XCTAssertTrue(model.visibleItems.isEmpty)
@@ -304,6 +371,48 @@ final class VaultModelTests: XCTestCase {
         XCTAssertEqual(model.query, "")
         let detail = try await loadedDetail(model)
         XCTAssertEqual(detail.title, "Mail")
+    }
+
+    func testCustomIconFollowsOnlyTheSavedItemAndItsRevision() async throws {
+        let model = try makeModel()
+        let side = Int(itemIconSide())
+        let pixels = Data(repeating: 192, count: side * side * 4)
+        model.startCreating(typeID: "login")
+        let created = try XCTUnwrap(model.editor)
+        created.name = "Service"
+        created.setValue(try index(of: "username", in: created), "alice")
+        created.setIcon(pixels)
+        await model.saveEditor()
+        let detail = try await loadedDetail(model)
+        XCTAssertEqual(detail.customIconRgba, pixels)
+        XCTAssertEqual(model.visibleItems.filter { $0.customIconRgba != nil }.map(\.id), [detail.id])
+        model.query = "Service"
+        try await settled(model)
+        XCTAssertEqual(model.visibleItems.first?.customIconRgba, pixels)
+        model.query = ""
+        try await settled(model)
+
+        await model.startEditing()
+        let discarded = try XCTUnwrap(model.editor)
+        XCTAssertEqual(discarded.customIconRgba, pixels)
+        discarded.setIcon(nil)
+        model.cancelEditing()
+        await model.startEditing()
+        let edit = try XCTUnwrap(model.editor)
+        XCTAssertEqual(edit.customIconRgba, pixels)
+        edit.setIcon(nil)
+        await model.saveEditor()
+        let saved = try await loadedDetail(model)
+        XCTAssertEqual(saved.id, detail.id)
+        XCTAssertNil(saved.customIconRgba)
+        XCTAssertTrue(model.visibleItems.allSatisfy { $0.customIconRgba == nil })
+
+        model.openHistory()
+        let history = try XCTUnwrap(model.history)
+        await history.refresh()
+        let initial = try XCTUnwrap(history.entries.first { $0.changeLabelKey == "items.historyChangeCreate" })
+        await history.select(initial)
+        XCTAssertEqual(history.preview?.customIconRgba, pixels)
     }
 
     func testEditingKeepsUntouchedFieldsAndShowsTheStoredVersion() async throws {

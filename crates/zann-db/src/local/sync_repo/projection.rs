@@ -250,7 +250,7 @@ pub(super) async fn ensure_pending_projection_bounded(
             AND CASE WHEN typeof(item_id) IN ('blob', 'text')
                 THEN octet_length(item_id) IN (16, 36) ELSE 0 END
             AND CASE WHEN typeof(operation) = 'integer'
-                THEN operation IN (1, 2, 3, 4) ELSE 0 END
+                THEN operation IN (1, 2, 3, 4, 5) ELSE 0 END
             AND (metadata IS NULL OR (typeof(metadata) = 'text' AND octet_length(metadata) <= 65536))
                 AND (payload_enc IS NULL OR CASE WHEN typeof(payload_enc) = 'blob'
                 THEN length(payload_enc) <= ?2 ELSE 0 END)

@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use sqlx_core::row::Row;
 use uuid::Uuid;
 
@@ -15,6 +14,7 @@ const CACHE_KEY_FINGERPRINT_BYTES: i64 = 12;
 const MAX_TIMESTAMP_BYTES: i64 = 64;
 
 mod edit;
+mod trash;
 
 pub struct LocalItemRepo<'a> {
     pool: &'a SqlitePool,
@@ -111,65 +111,6 @@ impl<'a> LocalItemRepo<'a> {
         .execute(self.pool)
         .await
         .map(|result| result.rows_affected())
-    }
-
-    pub async fn list_deleted_before(
-        &self,
-        storage_id: Uuid,
-        cutoff: Option<DateTime<Utc>>,
-    ) -> Result<Vec<LocalItem>, sqlx_core::Error> {
-        if let Some(cutoff) = cutoff {
-            query_as!(
-                LocalItem,
-                r#"
-                SELECT
-                    id as "id",
-                    storage_id as "storage_id",
-                    vault_id as "vault_id",
-                    path,
-                    name,
-                    type_id,
-                    metadata, payload_enc,
-                    checksum,
-                    cache_key_fp,
-                    version as "version",
-                    deleted_at as "deleted_at",
-                    updated_at as "updated_at",
-                    sync_status
-                FROM items_cache
-                WHERE storage_id = ?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2
-                "#,
-                storage_id,
-                cutoff
-            )
-            .fetch_all(self.pool)
-            .await
-        } else {
-            query_as!(
-                LocalItem,
-                r#"
-                SELECT
-                    id as "id",
-                    storage_id as "storage_id",
-                    vault_id as "vault_id",
-                    path,
-                    name,
-                    type_id,
-                    metadata, payload_enc,
-                    checksum,
-                    cache_key_fp,
-                    version as "version",
-                    deleted_at as "deleted_at",
-                    updated_at as "updated_at",
-                    sync_status
-                FROM items_cache
-                WHERE storage_id = ?1 AND deleted_at IS NOT NULL
-                "#,
-                storage_id
-            )
-            .fetch_all(self.pool)
-            .await
-        }
     }
 
     pub async fn get_by_vault_path(

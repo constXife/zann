@@ -277,6 +277,7 @@ impl PushReceipt {
 /// Committing replaces only prior `Server + Confirmed` rows; local,
 /// UI-optimistic, pending, and rejected history remains untouched.
 pub struct PullChange {
+    pub(super) purge: bool,
     pub(super) passkey_rp_id: Option<String>,
     pub(super) expected_item: LocalItemExpectation,
     pub(super) item: LocalItem,
@@ -284,6 +285,18 @@ pub struct PullChange {
 }
 
 impl PullChange {
+    pub fn with_purge(mut self, purge: bool) -> Result<Self, LocalSyncError> {
+        if purge
+            && (self.item.deleted_at.is_none()
+                || !self.item.payload_enc.is_empty()
+                || !self.history.is_empty()
+                || self.item.path != self.item.id.to_string())
+        {
+            return invalid("invalid purge projection");
+        }
+        self.purge = purge;
+        Ok(self)
+    }
     pub fn with_passkey_rp(mut self, rp: Option<String>) -> Self {
         self.passkey_rp_id = rp;
         self
@@ -296,6 +309,7 @@ impl PullChange {
         history: Vec<LocalItemHistory>,
     ) -> Result<Self, LocalSyncError> {
         let change = Self {
+            purge: false,
             passkey_rp_id: None,
             expected_item,
             item,

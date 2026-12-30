@@ -14,6 +14,10 @@ mod session;
 pub use session::*;
 mod browser;
 mod field_format;
+mod trash;
+mod website_icons;
+pub use trash::*;
+pub use website_icons::*;
 mod item_detail;
 mod item_editor;
 pub use browser::*;
@@ -260,14 +264,14 @@ impl CoreFacade {
         entry_id: String,
     ) -> CoreResult<ItemHistoryDetailFfi> {
         let detail = self.inner.item_history_get(id, entry_id)?;
-        let (type_id, fields) =
-            zann_ui_core::item_detail::project_history_payload(&detail.payload_json)
-                .map_err(|err| CoreError::Service(err.to_string()))?;
+        let presentation = zann_ui_core::item_detail::project_history_payload(&detail.payload_json)
+            .map_err(|err| CoreError::Service(err.to_string()))?;
         Ok(ItemHistoryDetailFfi {
             version: detail.version,
             checksum: detail.checksum,
-            type_id,
-            fields: fields.into_iter().map(Into::into).collect(),
+            type_id: presentation.type_id,
+            custom_icon_rgba: presentation.custom_icon.map(|icon| icon.into_rgba()),
+            fields: presentation.fields.into_iter().map(Into::into).collect(),
         })
     }
     pub fn item_history_restore(

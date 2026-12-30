@@ -27,12 +27,15 @@ final class ItemEditorModel: ObservableObject, Identifiable {
     @Published private(set) var fields: [DraftFieldFfi]
     @Published private(set) var websites: [LoginWebsiteFfi]?
     @Published private(set) var busy = false
+    @Published private(set) var customIconRgba: Data?
     /// The draft error's translation key, or a core error's own message.
     @Published private(set) var error: EditorError?
 
     enum EditorError: Equatable {
         case translated(key: String)
         case message(String)
+        // Retain the original picker or I/O diagnostic without displaying its file path.
+        case iconRead(underlying: NSError)
     }
 
     private let draft: ItemDraftFfi
@@ -78,6 +81,7 @@ final class ItemEditorModel: ObservableObject, Identifiable {
         self.mode = mode
         self.draft = draft
         name = draft.name()
+        customIconRgba = draft.customIconRgba()
         folder = draft.folder() ?? ""
         typeID = draft.typeId()
         fields = draft.fields()
@@ -90,6 +94,31 @@ final class ItemEditorModel: ObservableObject, Identifiable {
 
     static func edit(_ item: ItemDetail) throws -> ItemEditorModel {
         ItemEditorModel(mode: .edit(id: item.id), draft: try ItemDraftFfi.edit(detail: item))
+    }
+
+    var iconWebsite: String { draft.iconWebsite() ?? "" }
+
+    func setIcon(_ pixels: Data?) {
+        apply {
+            try draft.setCustomIconRgba(pixels: pixels)
+            customIconRgba = pixels
+        }
+    }
+
+    func importIcon(_ selection: Result<URL, Error>) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        let result = await BlockingCore.run {
+            selection.flatMap { url in Result { try ItemIconImage.read(url) } }
+        }
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let pixels): setIcon(pixels)
+        case .failure(ItemIconImage.Failure.unsupported): error = .translated(key: "create.iconLimits")
+        case .failure(let failure) where (failure as? CocoaError)?.code == .userCancelled: break
+        case .failure(let failure): error = .iconRead(underlying: failure as NSError)
+        }
     }
 
     func setMatchRules(_ slot: Int, mode: MatchModeFfi, pattern: String) {

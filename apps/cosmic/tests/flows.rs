@@ -404,10 +404,12 @@ fn infinite_scroll_prefetches_and_caps_the_summary_cache() {
     let make_page = |page: usize| local::ItemsPage {
         items: (0..page_size)
             .map(|index| ItemSummary {
+                revision: String::new(),
                 id: format!("{page}-{index}"),
                 title: format!("item-{page}-{index}"),
                 path: format!("items/{page}/{index}"),
                 type_id: "login".to_string(),
+                custom_icon: None,
                 favicon_rgba: None,
                 card_network: None,
                 subtitle: None,

@@ -40,6 +40,7 @@ pub struct Page {
 
 #[derive(Clone, uniffi::Record)]
 pub struct ItemSummary {
+    pub revision: String,
     pub id: String,
     pub title: String,
     pub path: String,
@@ -47,6 +48,7 @@ pub struct ItemSummary {
     /// The line under the title in a list, from `zann_ui_core::item_caption`:
     /// who or where the item is for, then its folder.
     pub caption: Option<String>,
+    pub custom_icon_rgba: Option<Vec<u8>>,
     pub favicon_rgba: Option<Vec<u8>>,
     /// The payment network a card's owner chose, for the list icon.
     pub card_network: Option<crate::field_format::CardNetworkFfi>,
@@ -129,6 +131,7 @@ pub struct ItemHistoryDetailFfi {
     pub version: i64,
     pub checksum: String,
     pub type_id: String,
+    pub custom_icon_rgba: Option<Vec<u8>>,
     pub fields: Vec<crate::ItemDetailFieldFfi>,
 }
 

@@ -34,6 +34,21 @@ struct VaultView: View {
             }
             .toolbar { detailToolbar }
         }
+        .alert(app.strings(vault.trashPrompt?.key ?? "nav.trash"),
+               isPresented: Binding(get: { vault.trashPrompt != nil },
+                                    set: { if !$0 { vault.trashPrompt = nil } }),
+               presenting: vault.trashPrompt) { prompt in
+            if prompt.error == nil {
+                Button(app.strings(prompt.key), role: .destructive) {
+                    Task { await vault.confirmTrash(prompt) }
+                }
+                Button(app.strings("common.cancel"), role: .cancel) {}
+            } else {
+                Button(app.strings("common.close"), role: .cancel) {}
+            }
+        } message: { prompt in
+            Text(prompt.message(app.strings))
+        }
         .sheet(item: editor) { editor in
             ItemEditorView(editor: editor, vault: vault, strings: app.strings)
         }
@@ -41,41 +56,52 @@ struct VaultView: View {
 
     private var createMenu: some ToolbarContent {
         ToolbarItem {
-            Menu {
-                ForEach(ItemEditorModel.typeIDs, id: \.self) { typeID in
-                    Button {
-                        vault.startCreating(typeID: typeID)
-                    } label: {
-                        Label(app.strings("types.\(typeID)"), systemImage: Symbols.item(typeID))
+            if vault.categoryID == "trash" {
+                EmptyTrashButton(vault: vault, strings: app.strings)
+            } else {
+                Menu {
+                    ForEach(ItemEditorModel.typeIDs, id: \.self) { typeID in
+                        Button {
+                            vault.startCreating(typeID: typeID)
+                        } label: {
+                            Label(app.strings("types.\(typeID)"), systemImage: Symbols.item(typeID))
+                        }
                     }
+                } label: {
+                    Label(app.strings("common.create"), systemImage: "plus")
+                } primaryAction: {
+                    vault.startCreating()
                 }
-            } label: {
-                Label(app.strings("common.create"), systemImage: "plus")
-            } primaryAction: {
-                vault.startCreating()
+                .help("\(app.strings("common.create")) (⌘N)")
+                .disabled(vault.history != nil || vault.switching || !vault.contextReady || vault.vaultID == nil)
             }
-            .help("\(app.strings("common.create")) (⌘N)")
-            .disabled(vault.history != nil || vault.switching || !vault.contextReady || vault.vaultID == nil)
         }
     }
 
     /// Item editing stays with the detail pane; locking uses app commands.
     private var detailToolbar: some ToolbarContent {
         ToolbarItemGroup {
-            Button(action: vault.openHistory) {
-                Label(app.strings("items.historyOpen"), systemImage: "clock.arrow.circlepath")
-            }
-            .help(app.strings("items.historyOpen"))
-            .accessibilityIdentifier("item.history")
-            .disabled(!vault.canEdit || vault.editor != nil)
+            if let item = vault.selectedRow, item.deleted {
+                TrashActions(vault: vault, item: item, strings: app.strings)
+            } else {
+                Button(action: vault.openHistory) {
+                    Label(app.strings("items.historyOpen"), systemImage: "clock.arrow.circlepath")
+                }
+                .help(app.strings("items.historyOpen"))
+                .accessibilityIdentifier("item.history")
+                .disabled(!vault.canEdit || vault.editor != nil)
 
-            Button {
-                Task { await vault.startEditing() }
-            } label: {
-                Label(app.strings("common.edit"), systemImage: "pencil")
+                Button {
+                    Task { await vault.startEditing() }
+                } label: {
+                    Label(app.strings("common.edit"), systemImage: "pencil")
+                }
+                .help("\(app.strings("common.edit")) (⌘E)")
+                .disabled(!vault.canEdit)
+                if let item = vault.selectedRow {
+                    TrashActions(vault: vault, item: item, useShortcut: true, strings: app.strings)
+                }
             }
-            .help("\(app.strings("common.edit")) (⌘E)")
-            .disabled(!vault.canEdit)
         }
     }
 
@@ -104,6 +130,9 @@ struct VaultSidebar: View {
                     // A search counts its matches; a category with none fades.
                     .foregroundStyle(vault.searchMatchCount != nil && category.count == 0 ? .secondary : .primary)
                     .tag(Selection.category(category.id))
+                    .contextMenu {
+                        if category.id == "trash" { EmptyTrashButton(vault: vault, strings: strings) }
+                    }
             }
             if !vault.folders.tree.isEmpty {
                 Section(strings("nav.folders")) {

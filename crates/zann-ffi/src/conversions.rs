@@ -56,7 +56,7 @@ impl ItemSummary {
             .search_match
             .as_ref()
             .zip(catalogue)
-            .map(|(reason, c)| c.search_caption(reason))
+            .and_then(|(reason, c)| c.search_caption(reason))
             .or_else(|| {
                 zann_ui_core::item_caption(
                     value.subtitle.as_ref().map(native::ItemSubtitle::as_str),
@@ -69,6 +69,8 @@ impl ItemSummary {
             path: value.path,
             type_id: value.type_id,
             caption,
+            revision: value.revision,
+            custom_icon_rgba: value.custom_icon.map(|icon| icon.into_rgba()),
             favicon_rgba: value.favicon_rgba,
             card_network: value.card_network.map(Into::into),
             deleted: value.deleted,

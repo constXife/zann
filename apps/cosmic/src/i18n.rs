@@ -42,7 +42,7 @@ pub fn vault_query(text: &str) -> Option<zann_core::vault_search::VaultQuery> {
         .vault_query(text)
 }
 
-pub fn search_caption(reason: &zann_core::vault_search::SearchMatch) -> String {
+pub fn search_caption(reason: &zann_core::vault_search::SearchMatch) -> Option<String> {
     catalogue()
         .read()
         .expect("catalogue lock poisoned")

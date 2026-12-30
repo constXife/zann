@@ -74,6 +74,7 @@ pub enum ChangeType {
     Update = 2,
     Delete = 3,
     Restore = 4,
+    Purge = 5,
 }
 
 #[derive(Debug)]
@@ -272,6 +273,7 @@ impl ChangeType {
     pub const UPDATE: i32 = Self::Update as i32;
     pub const DELETE: i32 = Self::Delete as i32;
     pub const RESTORE: i32 = Self::Restore as i32;
+    pub const PURGE: i32 = Self::Purge as i32;
 
     #[must_use]
     pub const fn as_i32(self) -> i32 {
@@ -432,6 +434,7 @@ impl TryFrom<i32> for ChangeType {
             2 => Ok(Self::Update),
             3 => Ok(Self::Delete),
             4 => Ok(Self::Restore),
+            5 => Ok(Self::Purge),
             _ => Err(EnumParseError::new("change_type", value.to_string())),
         }
     }
@@ -446,6 +449,7 @@ impl std::str::FromStr for ChangeType {
             "update" => Ok(Self::Update),
             "delete" => Ok(Self::Delete),
             "restore" => Ok(Self::Restore),
+            "purge" => Ok(Self::Purge),
             _ => Err(EnumParseError::new("change_type", value)),
         }
     }

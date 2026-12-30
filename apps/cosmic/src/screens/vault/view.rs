@@ -339,7 +339,7 @@ fn item_row(
     if let Some(caption) = item
         .search_match
         .as_ref()
-        .map(crate::i18n::search_caption)
+        .and_then(crate::i18n::search_caption)
         .or_else(|| zann_ui_core::item_caption(subtitle, &item.path))
     {
         text = text.push(
@@ -350,9 +350,9 @@ fn item_row(
                 .width(Length::Fill),
         );
     }
-    let icon: Element<'_, Message> = match item.card_network {
-        Some(network) => crate::screens::card_network::mark(network, 28.0),
-        None => item_icon(&item.type_id, row.favicon.as_ref(), 28).into(),
+    let icon: Element<'_, Message> = match (&row.raster, item.card_network) {
+        (None, Some(network)) => crate::screens::card_network::mark(network, 28.0),
+        (raster, _) => item_icon(&item.type_id, raster.as_ref(), 28).into(),
     };
     widget::row::with_capacity(2)
         .height(Length::Fill)
@@ -365,11 +365,11 @@ fn item_row(
 
 fn item_icon(
     type_id: &str,
-    favicon: Option<&widget::icon::Handle>,
+    raster: Option<&widget::icon::Handle>,
     size: u16,
 ) -> widget::icon::Icon {
-    if let Some(favicon) = favicon {
-        return favicon.clone().icon().size(size);
+    if let Some(icon) = raster {
+        return icon.clone().icon().size(size);
     }
 
     let name = match type_id {

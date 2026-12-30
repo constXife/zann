@@ -322,6 +322,24 @@ rules, URL normalization, field ordering and TOTP stay in Rust.
   which owns the type templates, validation and the stored payload.
   The form separates name and optional folder, labels standard inputs from
   the shared schema, and keeps editable keys/types under Additional fields.
+  Click the icon beside the editor title to choose a PNG, JPEG or HEIC file
+  (up to 10 MB and 40 megapixels) or choose **Download from website…**.
+  The editable address starts with the first visible website origin. Changing it
+  leaves the login and its autofill rules intact. **Find icons** contacts that
+  public HTTPS origin directly, without the login path or query. Zann compares
+  same-origin raster icons from the page, web manifest and favicon, shows
+  source dimensions and selects the largest by shorter side. Pick a preview
+  and click **Use icon**, or choose **Remove custom icon** in the editor menu
+  to restore automatic artwork. Changes take effect on **Save**.
+  The 96×96 thumbnail preserves aspect ratio and follows the item into sync and history.
+  Members with access to a shared item can see its custom icon.
+  Use ⌘⌫ or **Move to Trash** in a row’s context menu. In **Trash**, choose
+  **Restore** or **Delete Permanently**. **Empty Trash** applies to the entire
+  selected vault, including items outside the current search. Permanent actions
+  require confirmation. A shared vault prompt names the vault and warns that
+  removal affects everyone. Unsynced new items stay local until restored.
+  Upgrade the server and clients before using permanent deletion (operation 5).
+  Previously exported files and backups keep their independent copies.
   In search, Down or Return moves to the first result; the list then uses
   native arrow-key navigation. An empty result offers Clear search.
   Empty categories offer creation of their schema-selected type directly in

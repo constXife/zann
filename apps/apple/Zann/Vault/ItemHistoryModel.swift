@@ -79,7 +79,7 @@ final class ItemHistoryModel: ObservableObject {
                 return
             }
             preview = ItemDetailViewFfi(id: itemID, title: title, path: path,
-                                        typeId: version.typeId, fields: version.fields)
+                                        typeId: version.typeId, customIconRgba: version.customIconRgba, fields: version.fields)
         case .failure(let error): failure = error
         }
     }

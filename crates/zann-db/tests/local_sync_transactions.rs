@@ -183,7 +183,9 @@ fn pending(scope: LocalSyncScope, item: &LocalItem, operation: ChangeType) -> Lo
             Some(item.checksum.clone()),
             Some(item.version.saturating_sub(1)),
         ),
-        ChangeType::Delete => (None, None, Some(item.version.saturating_sub(1))),
+        ChangeType::Delete | ChangeType::Purge => {
+            (None, None, Some(item.version.saturating_sub(1)))
+        }
     };
     LocalPendingChange {
         metadata: Some(Default::default()),

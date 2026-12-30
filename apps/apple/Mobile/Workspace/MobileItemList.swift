@@ -13,7 +13,7 @@ struct MobileItemList: View {
             List(vault.visibleItems, id: \.id) { item in
                 Button { open(item.id) } label: {
                     HStack(spacing: 12) {
-                        ItemIcon(typeID: item.typeId)
+                        ItemIcon(typeID: item.typeId, customIconRgba: item.customIconRgba)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).foregroundStyle(.primary)
                             if let caption = item.caption {

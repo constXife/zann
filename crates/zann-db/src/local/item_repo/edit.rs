@@ -69,6 +69,18 @@ impl LocalItemRepo<'_> {
                     merged.base_seq = None;
                 } else if base_seq.is_some() {
                     merged.base_seq = base_seq;
+                    // Only one intent exists per item. Undoing an unpublished
+                    // delete targets a still-active server revision. Editing a
+                    // pending restore must still revive a server tombstone.
+                    if operation == ChangeType::Delete.as_i32()
+                        && merged.operation == ChangeType::Restore
+                    {
+                        merged.operation = ChangeType::Update;
+                    } else if operation == ChangeType::Restore.as_i32()
+                        && merged.operation == ChangeType::Update
+                    {
+                        merged.operation = ChangeType::Restore;
+                    }
                 }
             }
             PendingChangeRepo::create_in(&mut tx, &merged).await?;
