@@ -43,7 +43,8 @@ export class LoginStream {
       const reply = await this.exchange(request);
       if (reply.status !== 'matches') throw new Error('Unexpected login query reply.');
       if (!this.history) {
-        this.history = await this.usage();
+        this.scope = reply.page.scope;
+        this.history = await this.usage(this.scope);
         if (this.signal.aborted) { this.free(); this.signal.throwIfAborted(); }
       }
       this.acceptedAt = performance.now();

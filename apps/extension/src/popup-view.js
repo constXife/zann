@@ -31,12 +31,19 @@ export function pageReady(snapshot, scan) {
   $('page-target').open = scan.forms.length > 1;
   formReady(scan);
   $('no-form').hidden = scan.forms.length > 0;
-  $('tab-save').hidden = $('tab-generate').hidden = !scan.forms.length;
 }
 export function formReady(scan) {
   const form = scan?.forms.find(form => String(form.index) === $('form').value);
-  $('totp-choice').hidden = !form?.totp; $('totp').checked = false;
-  loginList.setDisabled(!form);
+  const kind = scan.forms.length ? form?.kind : 'copy';
+  const hint = { copy: 'Select an account to copy its username.',
+    username: 'Select an account to fill only the username.',
+    otp: 'Select an account to fill its verification code.',
+    'new-password': 'Use the generator to create a new password.',
+    ambiguous: 'Multiple password fields. Choose a different form.' }[kind];
+  $('login-action').hidden = !hint; $('login-action').textContent = hint ?? '';
+  $('totp-choice').hidden = kind !== 'login' || !form.totp; $('totp').checked = false;
+  $('tab-save').hidden = $('tab-generate').hidden = !form?.password;
+  loginList.setDisabled(!['login', 'username', 'otp', 'copy'].includes(kind));
 }
 export function tab(selected) {
   for (const name of ['logins', 'save', 'generate', 'link']) $(name).hidden = name !== selected;

@@ -5,11 +5,15 @@ import { BrowserPage } from './browser.js';
 import { AUTOFILL_USAGE_KEY, loadIdentity } from './identity.js';
 import { InlineSession } from './inline-session.js';
 import { siteAccess, syncSites, installInTab } from './sites.js';
+import { installContinuations } from './continuation.js';
 
 const initialized = init();
 accountWindows(chrome);
 const broker = {
   chrome, pages: new Set(), tokens: new Map(),
+  exchange: installContinuations(chrome, tabId => {
+    for (const session of broker.pages) if (session.port.sender.tab.id === tabId) session.prepared?.usageChanged();
+  }),
   async identity() { await initialized; return loadIdentity(chrome, create_identity, navigator.locks); }
 };
 passkeyBroker({ ...broker, hasPasskeyAccess: async url => (await siteAccess(chrome, url)).passkeys }, initialized, checked_context, checked_passkey_request);

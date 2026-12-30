@@ -56,7 +56,7 @@ impl State {
                     return Outcome::None;
                 }
                 // Context completion rearms the schedule; do not spin on an overdue timer.
-                if self.switching_context {
+                if self.switching_context || self.trash.active() {
                     return Outcome::None;
                 }
                 let Some(ticket) = session.auto_sync().take_due(Instant::now()) else {

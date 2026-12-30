@@ -49,6 +49,12 @@ impl State {
     }
 
     pub(super) fn apply_context(&mut self, context: local::VaultContext) {
+        if self.workspace.storage_id != context.current_storage_id
+            || self.selected_vault_id != context.current_vault_id
+        {
+            self.trash = Default::default();
+            self.clear_selection();
+        }
         self.workspace.storages = context.storages;
         self.workspace.storage_id = context.current_storage_id;
         self.vaults = context.vaults;
@@ -142,7 +148,7 @@ impl State {
         };
         // Network sync never enters this admission condition. Only another
         // local context change or an open draft/history owns navigation.
-        if self.switching_context || self.editor.is_some() || self.history.is_some() {
+        if !self.can_focus_search() {
             return Outcome::None;
         }
         self.workspace.request = crate::backend::next_view_request();

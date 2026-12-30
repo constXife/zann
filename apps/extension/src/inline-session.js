@@ -3,9 +3,9 @@ import { SiteIconSearch } from './site-icons.js';
 import { LoginStream } from './search.js';
 import { PreparedLogins } from './prepared-logins.js';
 import { InlineChannel } from './paired.js';
-import { withIdentity } from './identity.js';
+import { applyLogin } from './autofill.js';
 import { ChooserOpening, verifySender } from './chooser-document.js';
-import { readUsage, fillAndRemember } from './usage.js';
+import { readUsage } from './usage.js';
 
 // One document-bound chooser. Only privileged injection receives released values.
 export class InlineSession {
@@ -38,7 +38,7 @@ export class InlineSession {
     this.abort?.abort(new Error('Suggestions closed.'));
     this.prepared?.close(); this.prepared = null;
     this.stream = null; this.pending = null; this.channel.cancel();
-    this.identity = null; this.items = null; this.scope = null;
+    this.identity = null; this.items = null; this.revision = null;
   }
   dismiss() {
     if (this.prepared?.published && !this.prepared.claimed) return;
@@ -118,7 +118,7 @@ export class InlineSession {
     this.request = message.request;
     // The isolated scan supplies only a hint. For staged rows, checkField
     // verifies it by document-bound injection after admission, before reveal.
-    if (this.prepared?.staged && (message.kind === 'login' || message.kind === 'otp')) {
+    if (this.prepared?.staged && ['login', 'otp', 'username'].includes(message.kind)) {
       this.kind = message.kind;
     } else {
       const context = await this.page.fields(this.target, 'context', this.selection);
@@ -212,7 +212,7 @@ export class InlineSession {
     if (this.prepared?.claimed) this.prepared = null;
     this.stream = new LoginStream(native, new NativeLoginSearch(JSON.stringify(this.target.context)), {
       siteIcons: new SiteIconSearch(this.target.top.url), assertCurrent: () => this.page.assertInlineAccess(this.target), retain: true,
-      usage: () => readUsage(this.chrome, identity, navigator.locks), server: identity.server, signal
+      usage: scope => readUsage(this.chrome, identity, navigator.locks, this.target, scope, this.broker.exchange), server: identity.server, signal
     });
     return this.stream.page();
   }
@@ -238,7 +238,7 @@ export class InlineSession {
     stream.resume();
     if (cache.published) return;
     cache.published = true;
-    this.items = new Map(result.items.map(item => [item.item_id, item])); this.scope = result.scope;
+    this.items = new Map(result.items.map(item => [item.item_id, item])); this.revision = result.revision;
     void stream.background(result, page => {
       for (const item of page.items) this.items.set(item.item_id, item);
       cache.renderer.postMessage({ type: 'append', items: page.items });
@@ -273,29 +273,13 @@ export class InlineSession {
       try { await this.page.fields(this.target, 'generate', { ...this.selection, value: this.generated }); }
       finally { this.generated = ''; }
     } else if (message.type === 'fill') {
-      if (this.kind !== 'login' && this.kind !== 'otp') throw new Error('Select a login or one-time-code field.');
       const item = this.items?.get(message.item_id);
       if (!item) throw new Error('Login is no longer selected.');
-      const identity = this.identity, { signal } = this.abort;
-      await withIdentity(this.chrome, identity, navigator.locks, () => this.current(epoch));
-      const native = await this.channel.acquire(identity, signal);
-      const scope = this.scope;
-      const reply = await native.request({ method: 'fill', context: this.target.context, item_id: item.item_id, gesture: true, include_totp: this.kind === 'otp' });
-      try {
-        await this.current(epoch);
-        if (reply.status !== 'filled') throw new Error('Unexpected fill reply.');
-        await fillAndRemember(this.chrome, identity, navigator.locks, scope, item.item_id, async () => {
-          try {
-            if (this.kind === 'otp') {
-              if (!reply.totp) throw new Error('У этой записи нет кода 2FA. Выберите другую запись.');
-              // The existing signed fill contract returns password + optional code.
-              // In OTP context only the code reaches DOM; the unused value is cleared.
-              reply.value = '';
-              await this.page.fields(this.target, 'otp', { ...this.selection, totp: reply.totp });
-            } else await this.page.fields(this.target, 'fill', { ...this.selection, value: reply.value, username: item.username });
-          } finally { reply.value = ''; reply.totp = null; }
-        });
-      } finally { reply.value = ''; reply.totp = null; }
+      const native = await this.channel.acquire(this.identity, this.abort.signal);
+      await this.current(epoch);
+      await applyLogin({ native, page: this.page, target: this.target, selection: this.selection,
+        kind: this.kind, identity: this.identity, scope: this.stream.scope, revision: this.revision, item,
+        assertCurrent: () => this.current(epoch), exchange: this.broker.exchange });
     } else throw new Error('Unknown chooser action.');
     await this.current(epoch);
     if (message.type === 'fill') {

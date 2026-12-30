@@ -10,9 +10,11 @@ import { loadIdentity, pinIdentity, forgetIdentity } from './identity.js';
 import { $, notice, options, matches, loginList, clearMatches, discard } from './ui.js';
 import { pairedConnection as openPaired } from './paired.js';
 import { siteSettings } from './site-settings.js';
-import { readUsage, fillAndRemember, UsageError, UsageWriteError } from './usage.js';
+import { applyLogin } from './autofill.js';
+import { readUsage, UsageError, UsageWriteError } from './usage.js';
 
 let identity, native, page, snapshot, target, scan, scope, stopWatching, searchAbort, stream, busy = false;
+const exchange = message => chrome.runtime.sendMessage(message);
 const link = websiteLink({
   action, click, current: () => target, check: selected => page.assertCurrent(selected),
   connection: async () => {
@@ -21,7 +23,7 @@ const link = websiteLink({
   },
   linked: async () => {
     view.tab('logins');
-    if (scan?.forms.length) await query();
+    await query();
   }
 });
 function close() { native?.close(); native = null; }
@@ -84,13 +86,13 @@ async function query() {
   notice('Searching logins for this website…');
   const loading = stream = new LoginStream(native, new NativeLoginSearch(JSON.stringify(selected.context)), {
     siteIcons: new SiteIconSearch(selected.top.url), assertCurrent: () => page.assertCurrent(selected),
-    usage: () => readUsage(chrome, currentIdentity, navigator.locks), server: currentIdentity.server, signal
+    usage: scope => readUsage(chrome, currentIdentity, navigator.locks, selected, scope, exchange), server: currentIdentity.server, signal
   });
   const first = await loading.page();
   await page.assertCurrent(selected);
   signal.throwIfAborted();
   scope = first.scope;
-  matches(first.items, item => { void action(() => fill(item)); }, first.total);
+  matches(first.items, item => { void action(() => fill(item, first.revision)); }, first.total);
   view.formReady(scan);
   notice('');
   void loading.background(first, batch => loginList.append(batch.items), icons => loginList.addIcons(icons)).catch(error => {
@@ -108,7 +110,7 @@ async function selectFrame() {
   const forms = scan.forms.map(form => [String(form.index), form.label]);
   options('form', scan.forms.length > 1 ? [['', 'Choose a sign-in form'], ...forms] : forms);
   view.tab('logins'); view.pageReady(snapshot, scan);
-  if (scan.forms.length) await query();
+  await query();
 }
 async function refresh() {
   if (!native || native.closed) await pairedConnection();
@@ -121,19 +123,17 @@ function formArgs() {
   if (!scan || $('form').disabled || $('form').value === '') throw new PageError('Choose a sign-in form before continuing.');
   return { token: scan.token, form: Number($('form').value) };
 }
-async function fill(item) {
-  const selection = formArgs(), selected = target, selectedScope = scope, selectedIdentity = identity;
-  await page.assertCurrent(selected);
+async function fill(item, revision) {
+  const selected = target, signal = searchAbort.signal;
+  const selection = scan.forms.length ? formArgs() : null;
+  const kind = selection ? scan.forms[selection.form].kind : 'copy';
+  const assertCurrent = async () => { await page.assertCurrent(selected); signal.throwIfAborted(); };
+  await assertCurrent();
   if (!native || native.closed) await pairedConnection();
-  const reply = await native.request({ method: 'fill', context: selected.context, item_id: item.item_id, gesture: true, include_totp: $('totp').checked });
-  if (reply.status !== 'filled') throw new Error('Unexpected fill reply.');
-  try { await fillAndRemember(chrome, selectedIdentity, navigator.locks, selectedScope, item.item_id,
-    async () => {
-      try { await page.fields(selected, 'fill', { ...selection, value: reply.value, totp: reply.totp, username: item.username }); }
-      finally { reply.value = ''; reply.totp = null; }
-    }); }
-  finally { reply.value = ''; reply.totp = null; }
-  notice('Login filled. Review the page before submitting.');
+  await applyLogin({ native, page, target: selected, selection, kind, identity, scope, item, revision,
+    includeTotp: kind === 'login' && $('totp').checked, assertCurrent, exchange });
+  notice({ copy: 'Username copied.', username: 'Username filled. Continue on the website.',
+    login: 'Login filled. Review the page before submitting.', otp: 'Verification code filled.' }[kind]);
 }
 async function pair() {
   if (identity.server) throw new Error('Forget the existing connection before pairing again.');

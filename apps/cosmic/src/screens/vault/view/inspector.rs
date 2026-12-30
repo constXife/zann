@@ -5,7 +5,15 @@ impl State {
     /// The detail column remains present with no selection so choosing an item
     /// never changes the list's geometry.
     pub(super) fn detail_view(&self) -> Element<'_, Message> {
+        if let Some(panel) = self.selection_panel() {
+            return panel;
+        }
         let spacing = theme::spacing();
+        let wide = self.content_width
+            - self.list_width()
+            - layout::HANDLE
+            - 2.0 * f32::from(spacing.space_m)
+            >= 420.;
         let body: Element<'_, Message> = match (
             self.editor.as_ref(),
             self.history.as_ref(),
@@ -15,7 +23,7 @@ impl State {
                 .height(Length::Fill)
                 .padding(spacing.space_s)
                 .into(),
-            (None, Some(history), _) => history.view().map(Message::History),
+            (None, Some(history), _) => history.preview(wide, self.held).map(Message::History),
             (None, None, Some(detail)) => {
                 let raster = self
                     .items
@@ -32,11 +40,12 @@ impl State {
                             .class(brand::muted())
                             .width(Length::Fill),
                     )
-                    .push(
+                    .push_maybe((!self.in_trash()).then(|| {
                         widget::button::icon(widget::icon::from_name("edit-symbolic"))
                             .tooltip(format!("{} · Ctrl+E", t("common.edit")))
-                            .on_press_maybe(self.can_edit().then_some(Message::OpenEdit)),
-                    )
+                            .on_press_maybe(self.can_edit().then_some(Message::OpenEdit))
+                    }))
+                    .push_maybe(self.detail_ready().then(|| self.action_buttons()))
                     .spacing(spacing.space_xs)
                     .align_y(Alignment::Center);
                 let display_title = zann_ui_core::item::display_item_title(&detail.title);
@@ -109,16 +118,16 @@ impl State {
                             .width(Length::Fill)
                             .class(brand::accent()),
                     )
-                    .push(
+                    .push_maybe((!self.in_trash()).then(|| {
                         widget::button::text(t("items.historyOpen"))
                             .leading_icon(widget::icon::from_name("document-open-recent-symbolic"))
-                            .on_press_maybe(self.can_edit().then_some(Message::OpenHistory)),
-                    );
+                            .on_press_maybe(self.can_edit().then_some(Message::OpenHistory))
+                    }));
                 let body = widget::column::with_capacity(3)
                     .push(heading)
                     .push(
                         detail
-                            .view_with_interactions(self.detail_ready())
+                            .rows(self.detail_ready(), wide, self.held)
                             .map(Message::Detail),
                     )
                     .push(footer)

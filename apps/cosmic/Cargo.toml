@@ -31,9 +31,13 @@ libcosmic = { git = "https://github.com/pop-os/libcosmic", rev = "dc1cf9f00cbe29
 ksni = "0.3"
 xkbcommon = "0.8"
 open = "5"
+ashpd = { version = "0.12.3", default-features = false, features = ["tokio"] }
+url = "2"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+libheif-rs = { version = "3.1", default-features = false, features = ["v1_17"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
-zann-client = { path = "../../crates/zann-client", default-features = false, features = ["app", "os-credentials"] }
+zann-client = { path = "../../crates/zann-client", default-features = false, features = ["app", "os-credentials", "website-icons"] }
 zann-client-sqlite = { path = "../../crates/zann-client-sqlite", features = ["local-vault"] }
 zann-core = { path = "../../crates/zann-core" }
 zann-daemon = { path = "../../crates/zann-daemon" }

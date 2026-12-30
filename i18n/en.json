@@ -234,6 +234,7 @@
     "affects": "Affects {count} items"
   },
   "items": {
+    "holdReveal": "Hold F8 to reveal all",
     "copyField": "Copy {field}",
     "openWebsite": "Open website",
     "websiteOpenFailed": "Could not open the website.",
@@ -269,6 +270,8 @@
     "restore": "Restore",
     "trashFailed": "Couldn’t update Trash",
     "deleteForever": "Delete Permanently",
+    "emptyTrashAlready": "Trash is already empty",
+    "selectAll": "Select all results",
     "emptyTrash": "Empty Trash",
     "moveToTrash": "Move to Trash",
     "selectionCount": "{count} items selected",

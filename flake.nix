@@ -118,6 +118,7 @@
           # rpath: без них приложение падает на старте с NoWaylandLib.
           runtimeLibs = with pkgs; [
             libxkbcommon
+            libheif
             wayland
             vulkan-loader
             libGL
@@ -159,6 +160,7 @@
             [
               openssl
               libxkbcommon
+              libheif
               wayland
               expat
               fontconfig
@@ -250,6 +252,7 @@
             jemalloc
             llvm
             libxkbcommon
+            libheif
             wayland
             wayland-protocols
           ];
@@ -273,6 +276,7 @@
             openssl
             udev
             libxkbcommon
+            libheif
             wayland
             wayland-protocols
             expat

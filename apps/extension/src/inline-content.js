@@ -139,7 +139,7 @@ export function installInline(fields, keyIcon) {
   function show(field, focused) {
     const scan = fields(command('scan'));
     const found = scan.ok && fields({ ...command('locate'), token: scan.token, field });
-    if (!found.ok) {
+    if (!found.ok || found.kind === 'ambiguous') {
       fields(command('clear')); anchor = null;
       if (icon) icon.style.display = 'none';
       return;
@@ -156,7 +156,7 @@ export function installInline(fields, keyIcon) {
     observed.observe(document, { subtree: true, childList: true });
   }
   function focus(event) {
-    if (!event.isTrusted || document.visibilityState !== 'visible') return;
+    if (!event.isTrusted || !navigator.userActivation.isActive || document.visibilityState !== 'visible') return;
     const field = event.composedPath()[0];
     if (!(field instanceof HTMLInputElement)) return;
     if (anchor === field && open) return;
@@ -167,6 +167,10 @@ export function installInline(fields, keyIcon) {
     const path = event.composedPath();
     if (path.includes(host)) return;
     const field = path[0];
+    // A click on an autofocused field does not produce another focusin.
+    if (!open && event.isPrimary && event.button === 0 && field instanceof HTMLInputElement && field.matches(':focus')) {
+      focus(event); return;
+    }
     if (field !== anchor) close();
     if (open || !picker?.inert || !pagePort || !event.isPrimary || event.button !== 0 ||
         document.visibilityState !== 'visible' || location.href !== topURL ||

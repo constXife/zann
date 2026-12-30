@@ -49,7 +49,8 @@ The current surface covers:
   `crates/zann-server/src/domains/sync/http/v1/site_icons.rs` binds the
   authenticated account, vault and host to encrypted storage. The server
   enforces vault read access and keeps each account's collection private.
-- Item deletion passes through `crates/zann-ffi/src/trash.rs` and
+- Item deletion from `apps/cosmic/src/screens/vault/trash.rs` or
+  `crates/zann-ffi/src/trash.rs` passes through
   `crates/zann-client-sqlite/src/local_vault/trash.rs`. Scope and confirmed row
   revisions bind single items, selected groups and vault-wide emptying.
   Moves and restores validate every target and write all changes and sync
@@ -61,11 +62,13 @@ The current surface covers:
   prevents resurrection of the resulting payload-free deletion generation.
   Offline clients learn of the purge on sync. Prior exports, snapshots and
   backups remain independent copies.
-- User-selected item icons. `apps/apple/Zann/Vault/ItemIconImage.swift` bounds
+- User-selected item icons. `apps/apple/Zann/Vault/ItemIconImage.swift` and
+  `apps/cosmic/src/screens/editor/icons/file.rs` bound
   local input files and decoded dimensions before producing a thumbnail.
   The Apple `WebsiteIconPicker` and `WebsiteIconLookup` pass an explicitly
   confirmed site through `crates/zann-ffi/src/website_icons.rs` to
-  `crates/zann-client/src/app/website_icons/`. Requests start at the public
+  `crates/zann-client/src/app/website_icons/`. The COSMIC editor calls that
+  same service directly on Find icons. Requests start at the public
   HTTPS origin root without credentials, cookies, login paths or query strings.
   DNS addresses are checked and pinned. Redirects, manifest and images stay
   on the same origin. Download count, bytes, time and image dimensions are bounded.
@@ -213,6 +216,14 @@ read-only iframe ancestor origins and active tab before release. Detection in
 document. A paired login or OTP form can send the site context to the local
 daemon during discovery and rank the first page with profile-local usage.
 Missing pairing and generation-only forms must not launch the host.
+Check `apps/extension/src/{fields,autofill,continuation}.js` for split sign-in.
+A username-only action must check native revision, pairing and document
+without requesting a password. Only the toolbar may copy a username on a
+form-free page. Reclassify the form before dispatch and between writes.
+Verify that an input handler replacing or retyping the next field stops
+insertion. The worker accepts step hints from the packaged popup and its
+own inline controller. Hints are bounded, scoped to tab, origin, pairing
+and vault generation, and affect only transient ranking of admitted rows.
 Review `apps/extension/src/prepared-logins.js` for separate staging and opening
 challenges. Only the inert verified frame can receive labels and icons before
 focus. A trusted primary pointer press may start the stored pairing read

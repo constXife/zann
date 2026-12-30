@@ -90,6 +90,8 @@ pub struct State {
     nav: nav_bar::Model,
     detail: Option<Detail>,
     selection: selection::Selection,
+    batch: batch::Batch,
+    trash: trash::Trash,
     editor: Option<editor::State>,
     history: Option<history::State>,
     editing_generation: u64,
@@ -109,6 +111,8 @@ pub struct State {
     /// Space left after libcosmic's navigation column.
     content_width: f32,
     drag: Option<Drag>,
+    held: bool,
+    modifiers: keyboard::Modifiers,
     /// Only the latest armed auto-sync timer counts.
     sync_timer: u64,
     sync: sync_status::SyncView,
@@ -133,6 +137,9 @@ pub enum Message {
     DateFilter(dates::Action),
     ClearFilters,
     Escape,
+    RevealHeld(bool),
+    Modifiers(keyboard::Modifiers),
+    WebsiteFailed(u64),
     FocusSearch,
     SearchFocus(bool),
     MoveResult(bool),
@@ -165,6 +172,17 @@ pub enum Message {
     DetailLoading(u64),
     Detail(detail::Message),
     OpenCreate,
+    CreateType(String),
+    SelectAll,
+    SelectAllShortcut,
+    MoveShortcut,
+    ClearSelection,
+    BatchReady(u64, Result<batch::Rows, String>),
+    Trash(TrashKind, Option<(String, String)>),
+    EmptyReady(u64, Result<batch::Rows, String>),
+    ConfirmTrash,
+    CancelTrash,
+    TrashDone(u64, Result<(), String>),
     OpenEdit,
     Editor(editor::Message),
     OpenHistory,
@@ -258,6 +276,8 @@ impl State {
             nav: nav_bar::Model::default(),
             detail: None,
             selection: selection::Selection::default(),
+            batch: Default::default(),
+            trash: Default::default(),
             editor: None,
             history: None,
             editing_generation: 0,
@@ -273,6 +293,8 @@ impl State {
             // Enough for the default split until the shell reports its width.
             content_width: layout::LIST_DEFAULT + layout::HANDLE + layout::DETAIL_MIN,
             drag: None,
+            held: false,
+            modifiers: keyboard::Modifiers::empty(),
             sync_timer: 0,
             sync: sync_status::SyncView::new(sync_error),
             progress: sync_progress::ProgressView::default(),
@@ -376,13 +398,14 @@ impl State {
     }
 
     pub fn activate_nav(&mut self, id: nav_bar::Id) {
-        if self.editor.is_some() || self.history.is_some() || self.switching_context {
+        if !self.can_focus_search() {
             return;
         }
         self.sync.showing_details = false;
         self.results.cursor = None;
         self.saved_outside = None;
         self.results.pending_open = false;
+        self.batch = Default::default();
         self.nav.activate(id);
         self.reconcile_selection();
     }
@@ -427,6 +450,36 @@ impl State {
             return Outcome::None;
         }
         match message {
+            Message::SelectAllShortcut | Message::MoveShortcut
+                if self.results.focused
+                    || self.results.filters_open
+                    || self.sync.showing_details =>
+            {
+                return Outcome::None
+            }
+            Message::MoveShortcut => {
+                return self.update_trash(Message::Trash(TrashKind::Move, None), session)
+            }
+            Message::SelectAll | Message::SelectAllShortcut => return self.select_all(session),
+            Message::BatchReady(id, result) => return self.batch_ready(id, result, session),
+            Message::ClearSelection if self.can_focus_search() => self.clear_selection(),
+            Message::ClearSelection => {}
+            message @ (Message::Trash(..)
+            | Message::EmptyReady(..)
+            | Message::ConfirmTrash
+            | Message::CancelTrash
+            | Message::TrashDone(..)) => return self.update_trash(message, session),
+            Message::Escape if self.trash.prompt.is_some() => {
+                return self.update_trash(Message::CancelTrash, session)
+            }
+            Message::Escape if self.trash.active() => {}
+            Message::Escape
+                if self.can_focus_search()
+                    && !self.sync.showing_details
+                    && (self.batch.loading() || self.selection_count() > 0) =>
+            {
+                self.clear_selection()
+            }
             message @ (Message::VaultsLoaded { .. }
             | Message::SelectVault(_)
             | Message::SelectStorage(_)
@@ -452,6 +505,26 @@ impl State {
             | Message::LoadMore
             | Message::MoreLoaded { .. }) => return self.update_search(message, session),
 
+            Message::RevealHeld(held) => {
+                self.held = held
+                    && self.editor.is_none()
+                    && !self.trash.active()
+                    && !self.sync.showing_details
+                    && (self.detail_ready() || self.history.is_some())
+            }
+            Message::Modifiers(mods) => self.modifiers = mods,
+            Message::Detail(detail::Message::OpenWebsite(index)) => {
+                return self.open_website(self.detail.as_ref(), index)
+            }
+            Message::History(history::Message::Detail(detail::Message::OpenWebsite(index))) => {
+                return self
+                    .open_website(self.history.as_ref().and_then(|h| h.detail.as_ref()), index)
+            }
+            Message::WebsiteFailed(id) => {
+                if id == self.selection.request {
+                    self.error = Some(t("items.websiteOpenFailed"));
+                }
+            }
             Message::FocusSearch => {
                 if self.can_focus_search() {
                     self.results.focused = true;
@@ -469,14 +542,8 @@ impl State {
                 }
             }
             Message::Select(id) => {
-                if !self.switching_context
-                    && self.editor.is_none()
-                    && self.history.is_none()
-                    && self.visible().iter().any(|item| item.id == id)
-                {
-                    self.results.cursor = None;
-                    self.saved_outside = None;
-                    return Outcome::Task(self.load_detail(id, session));
+                if self.can_focus_search() {
+                    return self.select_row(id, session);
                 }
             }
             Message::Loaded { request, result } => self.complete_detail(request, result),
@@ -487,6 +554,7 @@ impl State {
             }
 
             message @ (Message::OpenCreate
+            | Message::CreateType(_)
             | Message::OpenEdit
             | Message::OpenHistory
             | Message::Editor(_)
@@ -611,6 +679,7 @@ impl State {
         self.list_error = None;
         let items = page.items.into_iter().map(ItemSummaryView::new);
         if replace {
+            self.batch = Default::default();
             self.items = items.collect();
         } else {
             let available = ITEM_CACHE_LIMIT.saturating_sub(self.items.len());
@@ -748,6 +817,9 @@ impl zann_ui_core::ItemLike for ItemSummaryView {
 }
 
 mod admission;
+mod batch;
+mod trash;
+pub use trash::Kind as TrashKind;
 mod auto_sync;
 mod editing;
 mod input;

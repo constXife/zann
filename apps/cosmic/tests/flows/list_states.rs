@@ -1,7 +1,7 @@
 use super::*;
 use vault::ListEmptyState;
 
-fn activate(state: &mut vault::State, category: &str) {
+pub(super) fn activate(state: &mut vault::State, category: &str) {
     let id = state
         .nav_model()
         .iter()

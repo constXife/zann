@@ -5,6 +5,9 @@ header{display:flex;align-items:center;gap:7px;padding:3px 6px 3px 10px;border-b
 main{padding:4px;overflow:hidden}p{margin:8px;color:var(--muted);font-size:12px}#status:empty{display:none}
 #retry,#generate,#use-generated{margin:4px 8px 8px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--accent);font-size:12px}
 body .login-list .user{font-size:14px;font-weight:600}
+#loading{width:16px;height:16px;margin:4px auto;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%}
+@media(prefers-reduced-motion:no-preference){#loading{animation:spin .8s linear infinite}}
+@keyframes spin{to{transform:rotate(1turn)}}
 [hidden]{display:none!important}
 /* Preload stays hidden. Only an admitted list keeps its layers between openings. */
 body[inert]:not(.retain-list) { visibility: hidden; }

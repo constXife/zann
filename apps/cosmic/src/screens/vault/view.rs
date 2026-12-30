@@ -1,6 +1,7 @@
 pub(super) const ROW_HEIGHT: f32 = 64.0;
 use super::*;
 use crate::brand;
+mod actions;
 mod inspector;
 use cosmic::iced::advanced::text::{Ellipsize, EllipsizeHeightLimit, Wrapping};
 
@@ -113,11 +114,15 @@ impl State {
             .align_y(Alignment::Center)
             .height(Length::Fixed(36.0))
             .width(Length::Fill);
-        // An empty category has its own specific CTA; Trash never creates items.
-        if self.empty_create_action().is_some()
-            && self.empty_state() != Some(ListEmptyState::EmptyCategory)
-        {
-            toolbar = toolbar.push(create);
+        if self.in_trash() {
+            toolbar = toolbar.push(
+                widget::button::text(t("items.emptyTrash")).on_press_maybe(
+                    self.can_change_trash()
+                        .then_some(Message::Trash(TrashKind::Empty, None)),
+                ),
+            );
+        } else if self.can_create() {
+            toolbar = toolbar.push(create).push(self.create_types());
         }
 
         let list: Element<'_, Message> = if let Some(state) = self.empty_state() {
@@ -189,11 +194,11 @@ impl State {
             let muted = brand::muted();
             for (index, row) in visible.iter().enumerate() {
                 let id = &row.summary.id;
-                let active = self
-                    .results
-                    .cursor
-                    .map_or(selected == Some(id.as_str()), |cursor| cursor == index);
-                column = column.push(
+                let active = self.results.cursor.map_or_else(
+                    || selected == Some(id.as_str()) || self.batch.rows.contains_key(id),
+                    |cursor| cursor == index,
+                );
+                column = column.push(widget::context_menu(
                     widget::button::custom(item_row(row, active, muted))
                         .id(row.button_id.clone())
                         .class(brand::row(active))
@@ -203,7 +208,8 @@ impl State {
                         .on_press_maybe(
                             self.can_focus_search().then(|| Message::Select(id.clone())),
                         ),
-                );
+                    self.row_menu(&row.summary),
+                ));
             }
             column.into()
         };
@@ -352,6 +358,23 @@ fn item_row(
     }
     let icon: Element<'_, Message> = match (&row.raster, item.card_network) {
         (None, Some(network)) => crate::screens::card_network::mark(network, 28.0),
+        (None, _) if item.type_id == "login" && !item.title.trim().is_empty() => {
+            let initial = item
+                .title
+                .trim_start()
+                .chars()
+                .take(1)
+                .flat_map(char::to_uppercase)
+                .take(1)
+                .collect::<String>();
+            widget::container(widget::text::heading(initial))
+                .width(28)
+                .height(28)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(brand::surface))
+                .into()
+        }
         (raster, _) => item_icon(&item.type_id, raster.as_ref(), 28).into(),
     };
     widget::row::with_capacity(2)

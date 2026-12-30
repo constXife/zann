@@ -23,6 +23,12 @@ pub const AUTO_SNAPSHOT_MAX_AGE_HOURS: u32 = 24;
 /// Cancellation/deadline controls accepted by the local item-read port.
 pub use crate::session::{SessionCancellationHandle, SessionOperation};
 
+/// Explicit icon import for native item editors. Neither operation takes a vault session.
+#[cfg(feature = "website-icons")]
+pub use super::website_icons::{
+    download as download_website_icons, thumbnail as item_icon_thumbnail, IconError, WebsiteIcon,
+};
+
 /// When an unlocked shell syncs; the shell runs the timer and `remote_sync`.
 pub use crate::sync::{AutoSyncSchedule, AutoSyncTicket, AUTO_SYNC_DEBOUNCE, AUTO_SYNC_INTERVAL};
 

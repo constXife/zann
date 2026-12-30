@@ -17,7 +17,7 @@ pub struct State {
     entries: Vec<ItemHistorySummary>,
     selected_entry: Option<String>,
     version_request: u64,
-    detail: Option<Detail>,
+    pub(super) detail: Option<Detail>,
     loading: bool,
     version_loading: bool,
     restoring: bool,
@@ -181,6 +181,7 @@ impl State {
                     Err(error) => self.error = Some(error),
                 }
             }
+            Message::Detail(detail::Message::OpenWebsite(_)) => {} // Dispatched by the workspace.
             Message::Detail(detail::Message::Copy { value, .. }) => {
                 return Outcome::Copy(value);
             }
@@ -245,6 +246,10 @@ impl State {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        self.preview(false, false)
+    }
+
+    pub(super) fn preview(&self, wide: bool, held: bool) -> Element<'_, Message> {
         let spacing = theme::spacing();
         let display_title = zann_ui_core::item::display_item_title(&self.title);
         let title_widget: Element<'_, Message> = if display_title != self.title {
@@ -308,7 +313,7 @@ impl State {
                         t("items.historyVersionTitle"),
                         entry.version
                     )))
-                    .push(detail.view().map(Message::Detail))
+                    .push(detail.preview(wide, held).map(Message::Detail))
                     .spacing(spacing.space_s);
 
                 if self.confirming_restore {

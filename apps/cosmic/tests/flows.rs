@@ -22,6 +22,8 @@ mod first_sync;
 mod list_states;
 #[path = "flows/sync_navigation.rs"]
 mod sync_navigation;
+#[path = "flows/trash.rs"]
+mod trash;
 
 fn load_vault_context(state: &mut vault::State, session: &Session) {
     state.update(

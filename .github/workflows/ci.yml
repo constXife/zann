@@ -400,6 +400,7 @@ jobs:
           sudo apt-get install -y \
             pkg-config \
             libudev-dev \
+            libheif-dev \
             libxkbcommon-dev \
             libwayland-dev \
             wayland-protocols \
@@ -702,6 +703,7 @@ jobs:
             pkg-config \
             libssl-dev \
             libudev-dev \
+            libheif-dev \
             libxkbcommon-dev \
             libwayland-dev \
             libexpat1-dev \

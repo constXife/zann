@@ -19,6 +19,7 @@ pub enum Event {
     Ready,
     Unavailable,
     Open,
+    Lock,
     Quit,
 }
 
@@ -63,6 +64,15 @@ impl ksni::Tray for ZannTray {
                 icon_name: "window-restore-symbolic".into(),
                 activate: Box::new(|tray: &mut Self| {
                     let _ = tray.sender.send(Event::Open);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: t("common.lock"),
+                icon_name: "system-lock-screen-symbolic".into(),
+                activate: Box::new(|tray: &mut Self| {
+                    let _ = tray.sender.send(Event::Lock);
                 }),
                 ..Default::default()
             }

@@ -11,17 +11,19 @@ use zann_ui_core::field_format::{
 };
 use zann_ui_core::{generate_totp, project_item_fields, TotpParams, MASKED_VALUE};
 
-use crate::i18n::{field_label, seconds_label, t};
+use crate::i18n::{field_label, seconds_label, t, t_args};
 
 #[derive(Clone)]
 pub enum Message {
     ToggleReveal(usize),
+    OpenWebsite(usize),
     Copy { index: usize, value: String },
 }
 
 #[derive(Clone)]
 pub struct Field {
     pub key: String,
+    pub website_url: Option<String>,
     pub label: String,
     pub value: String,
     pub masked: bool,
@@ -46,6 +48,7 @@ pub struct Detail {
 impl std::fmt::Debug for Message {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::OpenWebsite(_) => formatter.write_str("OpenWebsite"),
             Self::ToggleReveal(index) => {
                 formatter.debug_tuple("ToggleReveal").field(index).finish()
             }
@@ -111,6 +114,7 @@ impl Detail {
                     None => field_label(&field.label_key),
                 },
                 key: field.key,
+                website_url: field.website_url,
                 value: field.value,
                 masked: field.masked,
                 multiline: field.multiline,
@@ -159,6 +163,7 @@ impl Detail {
             // Keeping the index here lets the view acknowledge the exact block
             // without changing its text or geometry.
             Message::Copy { index, .. } => self.mark_copied(index),
+            Message::OpenWebsite(_) => {}
         }
     }
 
@@ -175,14 +180,22 @@ impl Detail {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        self.preview(false, false)
+    }
+
+    pub(super) fn preview(&self, wide: bool, held: bool) -> Element<'_, Message> {
         widget::column::with_capacity(2)
             .push(widget::text::caption(self.path.clone()).class(brand::muted()))
-            .push(self.view_with_interactions(true))
+            .push(self.rows(true, wide, held))
             .spacing(theme::spacing().space_s)
             .into()
     }
 
     pub fn view_with_interactions(&self, active: bool) -> Element<'_, Message> {
+        self.rows(active, false, false)
+    }
+
+    pub(super) fn rows(&self, active: bool, wide: bool, held: bool) -> Element<'_, Message> {
         let spacing = theme::spacing();
         let mut column = widget::column::with_capacity(self.fields.len())
             .spacing(spacing.space_s)
@@ -215,13 +228,22 @@ impl Detail {
                     params,
                     copied,
                     active,
+                    wide,
                 )));
                 continue;
             }
             if grouped {
                 group = group.push(widget::divider::horizontal::default());
             }
-            group = group.push(field_view(index, field, active, copied, now_year_month));
+            group = group.push(field_view(
+                index,
+                field,
+                active,
+                copied,
+                now_year_month,
+                wide,
+                held,
+            ));
             grouped = true;
         }
         if grouped {
@@ -282,9 +304,13 @@ fn copy_icon(copied: bool) -> widget::icon::Icon {
 }
 
 impl Field {
-    /// Masked fields stay hidden until explicitly revealed via the eye button.
+    /// Display outside a held reveal uses only the explicit per-field state.
     pub fn display_value(&self) -> String {
-        if self.masked && !self.revealed {
+        self.value_for_display(true, false)
+    }
+
+    fn value_for_display(&self, active: bool, held: bool) -> String {
+        if self.masked && !(active && (self.revealed || held)) {
             MASKED_VALUE.to_string()
         } else {
             format_for_display(self.format, &self.value).into_owned()
@@ -298,30 +324,27 @@ fn field_view(
     active: bool,
     copied: bool,
     now_year_month: (i32, u32),
+    wide: bool,
+    held: bool,
 ) -> Element<'_, Message> {
     if field.format == FieldFormat::CardNetwork && !field.masked {
-        return widget::container(
-            widget::column::with_capacity(2)
-                .push(widget::text::caption(field.label.clone()).class(brand::muted()))
-                .push(super::card_network::shown(&field.value))
-                .spacing(3),
-        )
+        return widget::container(labeled(
+            &field.label,
+            super::card_network::shown(&field.value),
+            wide,
+        ))
         .width(Length::Fill)
         .padding([12, 16])
         .into();
     }
-    let shown = if !active && field.masked {
-        MASKED_VALUE.to_string()
-    } else {
-        field.display_value()
-    };
-    let value = if field.masked && active && field.revealed {
+    let revealed = active && (field.revealed || held);
+    let shown = field.value_for_display(active, held);
+    let value = if field.masked && revealed {
         widget::text::monotext(shown)
     } else {
         widget::text::body(shown)
     };
     let mut rows = widget::column::with_capacity(3)
-        .push(widget::text::caption(field.label.clone()).class(brand::muted()))
         .push(value)
         .width(Length::Fill)
         .spacing(3);
@@ -333,8 +356,78 @@ fn field_view(
             FieldWarning::CardExpiryExpired.translation_key()
         )));
     }
+    let accessory: Element<'_, Message> = if field.masked {
+        let shown = revealed;
+        widget::button::icon(widget::icon::from_name(if shown {
+            "image-red-eye-symbolic"
+        } else {
+            "document-properties-symbolic"
+        }))
+        .tooltip(format!(
+            "{} · {}",
+            t(if shown {
+                "items.hideValue"
+            } else {
+                "items.revealValue"
+            }),
+            t("items.holdReveal")
+        ))
+        .on_press_maybe((active && !held).then_some(Message::ToggleReveal(index)))
+        .into()
+    } else if field.website_url.is_some() {
+        widget::button::icon(widget::icon::from_name("web-browser-symbolic"))
+            .tooltip(t("items.openWebsite"))
+            .on_press_maybe(active.then_some(Message::OpenWebsite(index)))
+            .into()
+    } else {
+        widget::Space::new().into()
+    };
+    copy_row(
+        &field.label,
+        labeled(&field.label, rows, wide),
+        copied,
+        active.then(|| Message::Copy {
+            index,
+            value: copy_value(field.format, &field.value).into_owned(),
+        }),
+        accessory,
+    )
+}
+
+fn labeled<'a>(
+    label: &str,
+    value: impl Into<Element<'a, Message>>,
+    wide: bool,
+) -> Element<'a, Message> {
+    let label = widget::text::caption(label.to_owned()).class(brand::muted());
+    if wide {
+        widget::row::with_capacity(2)
+            .push(label.width(120))
+            .push(value)
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .into()
+    } else {
+        widget::column::with_capacity(2)
+            .push(label)
+            .push(value)
+            .spacing(3)
+            .width(Length::Fill)
+            .into()
+    }
+}
+
+/// Reserve the same trailing column for the reveal button, countdown or empty space.
+fn copy_row<'a>(
+    label: &str,
+    value: impl Into<Element<'a, Message>>,
+    copied: bool,
+    action: Option<Message>,
+    accessory: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     let content = widget::row::with_capacity(2)
-        .push(rows)
+        .push(value)
         .push(copy_icon(copied))
         .spacing(8)
         .align_y(Alignment::Center);
@@ -342,33 +435,24 @@ fn field_view(
         .class(brand::row(copied))
         .padding([12, 16])
         .width(Length::Fill)
-        .on_press_maybe(active.then(|| Message::Copy {
-            index,
-            value: copy_value(field.format, &field.value).into_owned(),
-        }));
-    let mut controls = widget::row::with_capacity(2)
-        .push(copy)
-        .align_y(Alignment::Center);
-    if field.masked {
-        let shown = active && field.revealed;
-        controls = controls.push(
-            widget::container(
-                widget::button::icon(widget::icon::from_name(if shown {
-                    "image-red-eye-symbolic"
-                } else {
-                    "document-properties-symbolic"
-                }))
-                .tooltip(t(if shown {
-                    "items.hideValue"
-                } else {
-                    "items.revealValue"
-                }))
-                .on_press_maybe(active.then_some(Message::ToggleReveal(index))),
-            )
-            .padding([0, 6]),
-        );
-    }
-    controls.into()
+        .on_press_maybe(action);
+    widget::row::with_capacity(2)
+        .push(widget::tooltip(
+            copy,
+            widget::text::caption(if copied {
+                t("common.copied")
+            } else {
+                t_args("items.copyField", &[("field", label)])
+            }),
+            widget::tooltip::Position::Bottom,
+        ))
+        .push(
+            widget::container(accessory)
+                .width(Length::Fixed(44.0))
+                .align_x(Alignment::Center),
+        )
+        .align_y(Alignment::Center)
+        .into()
 }
 
 fn totp_view<'a>(
@@ -377,6 +461,7 @@ fn totp_view<'a>(
     params: &TotpParams,
     copied: bool,
     active: bool,
+    wide: bool,
 ) -> Element<'a, Message> {
     if !active {
         return widget::container(widget::text::body(MASKED_VALUE))
@@ -398,30 +483,30 @@ fn totp_view<'a>(
     )
     .size(36.0)
     .bar_height(3.0);
-    let content = widget::row::with_capacity(4)
-        .push(time)
-        .push(
-            widget::column::with_capacity(2)
-                .push(widget::text::caption(label.to_owned()).class(brand::muted()))
-                .push(
-                    widget::text::monotext(digits)
-                        .size(22)
-                        .class(brand::accent()),
-                )
-                .spacing(3)
+    let content = widget::row::with_capacity(2)
+        .push(labeled(
+            label,
+            widget::text::monotext(digits)
+                .size(22)
+                .class(brand::accent())
                 .width(Length::Fill),
-        )
+            wide,
+        ))
         .push(widget::text::caption(seconds_label(code.remaining_seconds)))
-        .push(copy_icon(copied))
+        .width(Length::Fill)
         .spacing(12)
         .align_y(Alignment::Center);
-    widget::button::custom(content)
-        .class(brand::row(copied))
-        .padding([12, 16])
-        .width(Length::Fill)
-        .on_press(Message::Copy {
+    copy_row(
+        label,
+        content,
+        copied,
+        Some(Message::Copy {
             index,
             value: code.code,
-        })
-        .into()
+        }),
+        time,
+    )
 }
+
+#[cfg(test)]
+mod tests;

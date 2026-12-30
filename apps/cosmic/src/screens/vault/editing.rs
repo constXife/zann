@@ -37,11 +37,15 @@ impl State {
         }
         let generation = self.editing_generation;
         match message {
-            Message::OpenCreate => {
+            Message::OpenCreate | Message::CreateType(_) => {
                 if !self.can_create() {
                     return Outcome::None;
                 }
-                match editor::State::create(self.preferred_create_type()) {
+                let kind = match message {
+                    Message::CreateType(kind) => kind,
+                    _ => self.preferred_create_type().to_owned(),
+                };
+                match editor::State::create(kind) {
                     Ok(editor) => {
                         self.clear_selection();
                         self.saved_outside = None;
@@ -76,10 +80,7 @@ impl State {
             }
 
             Message::OpenHistory => {
-                if self.busy || self.searching || self.editor.is_some() || self.history.is_some() {
-                    return Outcome::None;
-                }
-                if !self.detail_ready() {
+                if !self.can_edit() {
                     return Outcome::None;
                 }
                 let Some(detail) = self.detail.as_ref() else {
@@ -118,6 +119,9 @@ impl State {
                                 Message::HideRevealed(generation)
                             }));
                         }
+                    }
+                    editor::Outcome::IconTask(task) => {
+                        return Outcome::Task(task.map(Message::Editor))
                     }
                     editor::Outcome::Cancel => self.editor = None,
                     editor::Outcome::Submit(request) => {

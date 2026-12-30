@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, cp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, cp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,14 +13,19 @@ export async function routeLogin(context) {
     route.fulfill({ contentType: 'image/png', path: path.join(root, 'assets/icons/keyhole/32x32.png') }));
 }
 
-export async function fixture({ matches = 2, allSuggestions = false, benchmark, instrument } = {}) {
+export async function fixture({ matches = 2, allSuggestions = false, countReleases = false, benchmark, instrument } = {}) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'zann-chromium-'));
   const ready = path.join(temporary, 'ready.json');
   const profile = path.join(temporary, 'profile');
   const daemon = spawn('cargo', ['test', '--locked', ...(benchmark ? ['--release'] : []), '-p', 'zann-daemon', '--test', 'chromium_fixture', '--', '--ignored', '--exact', 'chromium_fixture'], {
     cwd: root, env: { ...process.env, ZANN_CHROMIUM_READY: ready, ZANN_CHROMIUM_BENCH_TOTAL: benchmark && String(benchmark.total), ZANN_CHROMIUM_MATCHES: String(matches) }, stdio: ['ignore', 'ignore', 'pipe']
   });
-  let context, workerPump; const hosts = new Map();
+  let context, workerPump, closing = false; const hosts = new Map();
+  function stopHosts() {
+    closing = true;
+    clearInterval(workerPump);
+    for (const host of hosts.values()) host.kill();
+  }
   try {
   let diagnostic = ''; daemon.stderr.on('data', data => { diagnostic += data; });
   let info;
@@ -33,6 +38,15 @@ export async function fixture({ matches = 2, allSuggestions = false, benchmark, 
   if (!info) { daemon.kill(); throw new Error('Daemon fixture did not start.'); }
   const extension = path.join(temporary, 'extension');
   await cp(path.join(root, 'apps/extension/dist'), extension, { recursive: true });
+  // Count requests in the disposable package, before WASM encrypts them.
+  if (countReleases) await appendFile(path.join(extension, 'native.js'), `
+    const originalRequest = NativeConnection.prototype.request;
+    globalThis.releaseCount = 0;
+    NativeConnection.prototype.request = function (request) {
+      if (request.method === 'fill') globalThis.releaseCount++;
+      return originalRequest.call(this, request);
+    };
+  `);
   const manifest = JSON.parse(await readFile(path.join(extension, 'manifest.json')));
   // Test admission only. Shipping activeTab grants access when toolbar popup is invoked.
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -55,7 +69,12 @@ export async function fixture({ matches = 2, allSuggestions = false, benchmark, 
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
   });
   function openHost(page, connection) {
+    if (closing) return;
     const host = spawn(path.join(root, 'target/debug/zann-native-host'), ['--root', info.root], { stdio: ['pipe', 'pipe', 'ignore'] });
+    host.stdin.on('error', error => {
+      // During teardown a queued write can outlive the disposable host.
+      if (!closing || error.code !== 'EPIPE') throw error;
+    });
     hosts.set(connection, host); let buffer = Buffer.alloc(0);
     host.stdout.on('data', data => {
       buffer = Buffer.concat([buffer, data]);
@@ -67,6 +86,7 @@ export async function fixture({ matches = 2, allSuggestions = false, benchmark, 
     host.on('exit', () => { hosts.delete(connection); void page.evaluate(connection => globalThis.__nativeClosed(connection), connection).catch(() => {}); });
   }
   function sendHost({ connection, packet }) {
+    if (closing) return;
     const bytes = Buffer.from(JSON.stringify(packet)), header = Buffer.alloc(4); header.writeUInt32LE(bytes.length);
     hosts.get(connection)?.stdin.write(Buffer.concat([header, bytes]));
   }
@@ -130,15 +150,13 @@ export async function fixture({ matches = 2, allSuggestions = false, benchmark, 
     }, 10);
   }
   return { site, popup, worker, info, errors, ready, async close() {
-    clearInterval(workerPump);
-    for (const host of hosts.values()) host.kill(); await context.close();
+    stopHosts(); await context.close();
     await rm(ready, { force: true });
     if (daemon.exitCode === null) { await Promise.race([new Promise(resolve => daemon.once('exit', resolve)), pause(2000)]); if (daemon.exitCode === null) daemon.kill(); }
     await rm(temporary, { recursive: true, force: true });
   } };
   } catch (error) {
-    clearInterval(workerPump);
-    for (const host of hosts.values()) host.kill();
+    stopHosts();
     await context?.close(); daemon.kill();
     await rm(temporary, { recursive: true, force: true });
     throw error;
