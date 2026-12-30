@@ -60,6 +60,9 @@ ownership.
 - Item selection updates immediately. Replacement reads cancel superseded work;
   late successes and failures cannot change a newer selection or context.
   Leaving the selected item's category or search results clears its detail.
+- On macOS, selecting multiple rows replaces the detail with a count and
+  actions for the group. Select All in the list includes unloaded matches.
+  Changing a filter clears a group. Esc deselects while the list has focus.
 - After unlock, search covers the selected vault, including items beyond the loaded
   page. Terms can match different field labels on one item. Results show the
   title and matching labels, or a generic note marker for a note-text match.
@@ -153,9 +156,8 @@ clients SHOULD use platform-native controls inside the same semantic regions.
   reveal state resets. Auto-hide uses the configured shared device preference.
 - Mobile settings reuse the same device preference controls and persistence
   as macOS. Desktop-only window, Dock and browser IPC controls stay on macOS.
-- Trash navigation uses shared category projections. The current local FFI
-  exposes no trash/restore mutation command; mobile does not add deletion
-  semantics to its layout layer.
+- Trash navigation uses shared category projections. The macOS group actions
+  stay outside the mobile layout.
 
 UI verification captures both families in portrait/landscape, scrolled lists,
 masked detail, editor drafts with a keyboard, accessibility text and settings.

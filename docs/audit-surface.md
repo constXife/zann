@@ -51,7 +51,10 @@ The current surface covers:
   enforces vault read access and keeps each account's collection private.
 - Item deletion passes through `crates/zann-ffi/src/trash.rs` and
   `crates/zann-client-sqlite/src/local_vault/trash.rs`. Scope and confirmed row
-  revisions bind individual actions and vault-wide emptying. SQLite migration
+  revisions bind single items, selected groups and vault-wide emptying.
+  Moves and restores validate every target and write all changes and sync
+  intents in one SQLite transaction. A stale target aborts the group.
+  Sync still checks each item independently on the server. SQLite migration
   0017 enables a scrubbed pending purge. The local item repository erases the
   payload and all history within a single writer transaction. The server sync
   handler checks the exact base sequence and write access. Migration 0007

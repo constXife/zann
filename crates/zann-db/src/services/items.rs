@@ -121,6 +121,6 @@ impl<'a> ItemsService for LocalServices<'a> {
     }
 
     async fn delete_item(&self, storage_id: Uuid, item_id: Uuid) -> ServiceResult<()> {
-        self.change_trash(storage_id, item_id, None, false).await
+        self.change_trash(storage_id, item_id, false).await
     }
 }

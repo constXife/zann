@@ -333,7 +333,11 @@ rules, URL normalization, field ordering and TOTP stay in Rust.
   to restore automatic artwork. Changes take effect on **Save**.
   The 96×96 thumbnail preserves aspect ratio and follows the item into sync and history.
   Members with access to a shared item can see its custom icon.
-  Use ⌘⌫ or **Move to Trash** in a row’s context menu. In **Trash**, choose
+  In the macOS list, ⌘-click toggles a row, ⇧-click extends the range, and
+  ⌘A selects matches across all pages of the current category, folder, search
+  and date range. Esc clears the selection. The detail pane shows the count
+  and group actions. Use ⌘⌫ or **Move to Trash** in a selected row’s context
+  menu. Moving multiple items asks once for the group. In **Trash**, choose
   **Restore** or **Delete Permanently**. **Empty Trash** applies to the entire
   selected vault, including items outside the current search. Permanent actions
   require confirmation. A shared vault prompt names the vault and warns that

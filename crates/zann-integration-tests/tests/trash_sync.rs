@@ -94,19 +94,19 @@ fn exercise_devices(url: String, shared: String, owner: &str) {
         b.remote_sync(None, None).unwrap();
         let live = target(&a, false);
         assert_eq!(target(&b, false).id, live.id);
-        apply(&a, TrashAction::Move(live));
+        apply(&a, TrashAction::Move(vec![live]));
         b.remote_sync(None, None).unwrap();
         let deleted = target(&b, true);
         assert!(b.item_get(deleted.id.clone()).unwrap().payload_json == created.payload_json);
-        queue(&b, TrashAction::Restore(deleted));
-        queue(&b, TrashAction::Move(target(&b, false)));
-        apply(&b, TrashAction::Restore(target(&b, true)));
+        queue(&b, TrashAction::Restore(vec![deleted]));
+        queue(&b, TrashAction::Move(vec![target(&b, false)]));
+        apply(&b, TrashAction::Restore(vec![target(&b, true)]));
         a.remote_sync(None, None).unwrap();
         let restored = target(&a, false);
         assert!(a.item_get(restored.id.clone()).unwrap().payload_json == created.payload_json);
-        queue(&a, TrashAction::Move(restored));
-        apply(&a, TrashAction::Restore(target(&a, true)));
-        apply(&a, TrashAction::Move(target(&a, false)));
+        queue(&a, TrashAction::Move(vec![restored]));
+        apply(&a, TrashAction::Restore(vec![target(&a, true)]));
+        apply(&a, TrashAction::Move(vec![target(&a, false)]));
         b.remote_sync(None, None).unwrap();
         let purge = target(&b, true);
         apply(&b, TrashAction::Purge(vec![purge]));
@@ -125,15 +125,22 @@ fn exercise_devices(url: String, shared: String, owner: &str) {
         a.remote_sync(None, None).unwrap();
         b.remote_sync(None, None).unwrap();
         assert_eq!(rows(&b).len(), 2);
-        for row in rows(&a) {
-            queue(
-                &a,
-                TrashAction::Move(TrashTarget {
+        let batch = |core: &LocalVault| {
+            rows(core)
+                .into_iter()
+                .map(|row| TrashTarget {
                     id: row.id,
                     revision: row.revision,
-                }),
-            );
-        }
+                })
+                .collect()
+        };
+        apply(&a, TrashAction::Move(batch(&a)));
+        b.remote_sync(None, None).unwrap();
+        assert!(rows(&b).iter().all(|item| item.deleted));
+        apply(&b, TrashAction::Restore(batch(&b)));
+        a.remote_sync(None, None).unwrap();
+        assert!(rows(&a).iter().all(|item| !item.deleted));
+        queue(&a, TrashAction::Move(batch(&a)));
         let targets = a
             .trash_targets(a.current_storage_id().unwrap(), vault.clone())
             .unwrap();

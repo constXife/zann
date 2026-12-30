@@ -20,7 +20,11 @@ struct VaultView: View {
                 .toolbar { createMenu }
         } detail: {
             Group {
-                if let history = vault.history {
+                if vault.selectingAll {
+                    ProgressView()
+                } else if vault.itemSelection.multiple {
+                    ItemSelectionView(vault: vault, strings: app.strings)
+                } else if let history = vault.history {
                     ItemHistoryView(history: history, strings: app.strings, preferences: app.preferences,
                                     revealAll: reveal.isHeld, close: vault.closeHistory) { entry in
                         guard vault.history === history else { return }
@@ -81,8 +85,10 @@ struct VaultView: View {
     /// Item editing stays with the detail pane; locking uses app commands.
     private var detailToolbar: some ToolbarContent {
         ToolbarItemGroup {
-            if let item = vault.selectedRow, item.deleted {
-                TrashActions(vault: vault, item: item, strings: app.strings)
+            if vault.itemSelection.multiple || vault.selectingAll {
+                EmptyView()
+            } else if vault.selectedRow?.deleted == true {
+                TrashActions(vault: vault, selection: vault.itemSelection, strings: app.strings)
             } else {
                 Button(action: vault.openHistory) {
                     Label(app.strings("items.historyOpen"), systemImage: "clock.arrow.circlepath")
@@ -98,8 +104,8 @@ struct VaultView: View {
                 }
                 .help("\(app.strings("common.edit")) (⌘E)")
                 .disabled(!vault.canEdit)
-                if let item = vault.selectedRow {
-                    TrashActions(vault: vault, item: item, useShortcut: true, strings: app.strings)
+                if vault.selectedRow != nil {
+                    TrashActions(vault: vault, selection: vault.itemSelection, strings: app.strings)
                 }
             }
         }

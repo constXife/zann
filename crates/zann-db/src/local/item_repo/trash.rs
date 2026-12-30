@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use zann_core::{ChangeType, SyncStatus};
 
 impl LocalItemRepo<'_> {
-    pub(crate) async fn deletion_snapshot(
-        &self,
+    pub(crate) async fn deletion_snapshot<'e>(
+        executor: impl sqlx_core::executor::Executor<'e, Database = crate::Sqlite>,
         item: &LocalItem,
     ) -> Result<Option<(Vec<u8>, String)>, sqlx_core::Error> {
         query_as!((Vec<u8>,String),"SELECT payload_enc,checksum FROM (
@@ -13,7 +13,7 @@ impl LocalItemRepo<'_> {
             WHERE storage_id=? AND vault_id=? AND item_id=? AND source=? AND sync_status=?
             ORDER BY version DESC LIMIT 1) WHERE change_type=? AND length(payload_enc) BETWEEN 1 AND ?",
             item.storage_id,item.vault_id,item.id,HistorySource::Server.as_i32(),HistorySyncStatus::Confirmed.as_i32(),
-            ChangeType::Delete.as_i32(),MAX_ITEM_CIPHERTEXT_BYTES).fetch_optional(self.pool).await
+            ChangeType::Delete.as_i32(),MAX_ITEM_CIPHERTEXT_BYTES).fetch_optional(executor).await
     }
 
     /// Snapshot only identifiers and revisions for the confirmation. Independent

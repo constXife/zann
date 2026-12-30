@@ -74,21 +74,21 @@ final class VaultModelTests: XCTestCase {
         let model = try makeModel()
         let original = try XCTUnwrap(model.visibleItems.first { $0.title == "Bank" })
         model.select(original.id)
-        await model.requestTrash(.move(original))
+        await model.requestTrash(.move(ItemSelection([original])))
         XCTAssertNil(model.trashPrompt)
         XCTAssertNil(model.selectedItemID)
         XCTAssertEqual(model.visibleItems.count, 2)
         model.categoryID = "trash"
         let removed = try XCTUnwrap(model.visibleItems.first)
         XCTAssertTrue(removed.deleted)
-        await model.requestTrash(.restore(removed))
+        await model.requestTrash(.restore(ItemSelection([removed])))
         XCTAssertTrue(model.visibleItems.isEmpty)
         model.categoryID = "all"
         let restored = try XCTUnwrap(model.visibleItems.first { $0.id == original.id })
-        await model.requestTrash(.move(restored))
+        await model.requestTrash(.move(ItemSelection([restored])))
         model.categoryID = "trash"
         let trashed = try XCTUnwrap(model.visibleItems.first)
-        await model.requestTrash(.purge(trashed))
+        await model.requestTrash(.purge(ItemSelection([trashed])))
         let confirmation = try XCTUnwrap(model.trashPrompt)
         XCTAssertTrue(confirmation.needsConfirmation)
         XCTAssertEqual(model.visibleItems.count, 1)
@@ -101,7 +101,7 @@ final class VaultModelTests: XCTestCase {
     func testEmptyTrashIncludesRowsOutsideSearchAndAllowsCancel() async throws {
         let model = try makeModel()
         for row in model.visibleItems where row.typeId == "login" {
-            await model.requestTrash(.move(row))
+            await model.requestTrash(.move(ItemSelection([row])))
         }
         model.categoryID = "trash"
         model.query = "Bank"
@@ -123,17 +123,113 @@ final class VaultModelTests: XCTestCase {
     func testPurgeRejectsStaleTargetsAndRollsBackWholeBatch() async throws {
         let model = try makeModel()
         for row in model.visibleItems {
-            await model.requestTrash(.move(row))
+            await model.requestTrash(.move(ItemSelection([row])))
         }
         let storage = try XCTUnwrap(model.storageID)
         let vault = try XCTUnwrap(model.vaultID)
         let rows = try core.trashTargets(storage: storage, vault: vault)
         let restored = try XCTUnwrap(rows.last)
-        try core.changeTrash(storage: storage, vault: vault, action: .restore(item: restored))
+        try core.changeTrash(storage: storage, vault: vault, action: .restore(items: [restored]))
         XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: vault, action: .purge(items: rows)))
         XCTAssertEqual(try core.trashTargets(storage: storage, vault: vault).count, 2)
         XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: UUID().uuidString, action: .purge(items: rows)))
         for row in rows { XCTAssertNoThrow(try core.itemGet(id: row.id)) }
+    }
+
+    func testMultiSelectionCancelsDetailAndActsOnlyOnConfirmedRows() async throws {
+        let model = try makeModel()
+        let logins = Set(model.visibleItems.filter { $0.typeId == "login" }.map(\.id))
+        model.select(try XCTUnwrap(logins.first))
+        model.selectItems(logins)
+        XCTAssertNil(model.selectedItemID)
+        XCTAssertFalse(model.detailLoading)
+        XCTAssertNil(model.detail)
+        XCTAssertFalse(model.canEdit)
+        await model.requestTrash(.move(model.itemSelection))
+        let first = try XCTUnwrap(model.trashPrompt)
+        XCTAssertTrue(first.message(Strings(language: "ru")).contains("2"))
+        XCTAssertEqual(model.visibleItems.count, 3)
+        model.trashPrompt = nil
+        model.select(nil)
+        XCTAssertTrue(model.itemSelection.ids.isEmpty)
+        model.selectItems(logins)
+        await model.requestTrash(.move(model.itemSelection))
+        await model.confirmTrash(try XCTUnwrap(model.trashPrompt))
+        XCTAssertNil(model.trashPrompt)
+        XCTAssertTrue(model.itemSelection.ids.isEmpty)
+        XCTAssertEqual(model.visibleItems.map(\.typeId), ["note"])
+        model.categoryID = "trash"
+        await model.selectAllResults()
+        XCTAssertEqual(model.itemSelection.ids, logins)
+        await model.requestTrash(.restore(model.itemSelection))
+        XCTAssertNil(model.trashPrompt)
+        XCTAssertTrue(model.visibleItems.isEmpty)
+        model.categoryID = "all"
+        await model.selectAllResults()
+        await model.requestTrash(.move(model.itemSelection))
+        await model.confirmTrash(try XCTUnwrap(model.trashPrompt))
+        model.categoryID = "trash"
+        model.selectItems(logins)
+        await model.requestTrash(.purge(model.itemSelection))
+        let prompt = try XCTUnwrap(model.trashPrompt)
+        XCTAssertTrue(prompt.message(Strings(language: "en")).contains("2"))
+        await model.confirmTrash(prompt)
+        XCTAssertEqual(model.visibleItems.map(\.typeId), ["note"])
+    }
+
+    func testSelectAllIncludesUnloadedMatchesAndRespectsFilters() async throws {
+        try createVaultPastTheFirstPage()
+        let model = try makeModel()
+        XCTAssertEqual(model.visibleItems.count, 200)
+        await model.selectAllResults()
+        XCTAssertEqual(model.itemSelection.ids.count, 254)
+        let excluded = try XCTUnwrap(model.visibleItems.first).id
+        model.selectItems(Set(model.visibleItems.map(\.id)).subtracting([excluded]), toggling: true)
+        XCTAssertEqual(model.itemSelection.ids.count, 253)
+        XCTAssertFalse(model.itemSelection.ids.contains(excluded))
+        model.folder = .path(path: "Filler")
+        XCTAssertTrue(model.itemSelection.ids.isEmpty)
+        await model.selectAllResults()
+        XCTAssertEqual(model.itemSelection.ids.count, 250)
+        model.folder = .any
+        model.categoryID = "login"
+        try await settled(model)
+        await model.selectAllResults()
+        XCTAssertEqual(model.itemSelection.ids.count, 3)
+        model.query = "hetz"
+        XCTAssertTrue(model.itemSelection.ids.isEmpty)
+        try await settled(model)
+        await model.selectAllResults()
+        XCTAssertEqual(model.selectedRow?.title, "Hetzner")
+    }
+
+    func testSelectedBatchAbortsIfItemChangesDuringConfirmation() async throws {
+        let model = try makeModel()
+        await model.selectAllResults()
+        await model.requestTrash(.move(model.itemSelection))
+        let confirmation = try XCTUnwrap(model.trashPrompt)
+        let changed = try XCTUnwrap(model.itemSelection.targets.last)
+        try core.changeTrash(storage: confirmation.storage, vault: confirmation.vault.id, action: .move(items: [changed]))
+        await model.confirmTrash(confirmation)
+        XCTAssertNotNil(model.trashPrompt?.error)
+        XCTAssertEqual(model.visibleItems.count, 2)
+        XCTAssertTrue(model.itemSelection.ids.isEmpty)
+    }
+
+    func testBatchMoveAndRestoreRejectStaleLastRevisionAtomically() async throws {
+        let model = try makeModel()
+        let storage = try XCTUnwrap(model.storageID)
+        let vault = try XCTUnwrap(model.vaultID)
+        let all = ItemSelection(model.visibleItems).targets
+        let last = try XCTUnwrap(all.last)
+        try core.changeTrash(storage: storage, vault: vault, action: .move(items: [last]))
+        XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: vault, action: .move(items: all)))
+        XCTAssertEqual(try core.trashTargets(storage: storage, vault: vault).count, 1)
+        try core.changeTrash(storage: storage, vault: vault, action: .move(items: Array(all.dropLast())))
+        let trash = try core.trashTargets(storage: storage, vault: vault)
+        try core.changeTrash(storage: storage, vault: vault, action: .restore(items: [try XCTUnwrap(trash.last)]))
+        XCTAssertThrowsError(try core.changeTrash(storage: storage, vault: vault, action: .restore(items: trash)))
+        XCTAssertEqual(try core.trashTargets(storage: storage, vault: vault).count, 2)
     }
 
     func testCategoriesCountTheLoadedItems() throws {

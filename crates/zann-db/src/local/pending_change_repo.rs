@@ -519,6 +519,14 @@ impl<'a> PendingChangeRepo<'a> {
         storage_id: Uuid,
         item_id: Uuid,
     ) -> Result<Vec<LocalPendingChange>, sqlx_core::Error> {
+        Self::list_by_item_in(self.pool, storage_id, item_id).await
+    }
+
+    pub(crate) async fn list_by_item_in<'e>(
+        executor: impl sqlx_core::executor::Executor<'e, Database = crate::Sqlite>,
+        storage_id: Uuid,
+        item_id: Uuid,
+    ) -> Result<Vec<LocalPendingChange>, sqlx_core::Error> {
         query_as!(
             LocalPendingChange,
             r#"
@@ -542,7 +550,7 @@ impl<'a> PendingChangeRepo<'a> {
             storage_id,
             item_id
         )
-        .fetch_all(self.pool)
+        .fetch_all(executor)
         .await
     }
 

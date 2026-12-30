@@ -49,25 +49,23 @@ impl LocalVault {
         let (storage, vault) = self.trash_scope(&storage, &vault)?;
         let pool = self.pool();
         let restore = matches!(action, TrashAction::Restore(_));
-        match action {
-            TrashAction::Purge(rows) => {
-                let targets = rows
-                    .into_iter()
-                    .map(target)
-                    .collect::<LocalResult<Vec<_>>>()?;
-                self.runtime
-                    .block_on(LocalItemRepo::new(&pool).purge_confirmed(storage, vault, &targets))
-                    .map_err(|e| LocalError::Service(e.to_string()))
-            }
-            TrashAction::Move(row) | TrashAction::Restore(row) => {
-                let (id, stamp) = target(row)?;
-                self.runtime_block_on(LocalServices::new(&pool, key.as_ref()).change_trash(
-                    storage,
-                    id,
-                    Some((vault, stamp)),
-                    restore,
-                ))
-            }
+        let purge = matches!(action, TrashAction::Purge(_));
+        let rows = match action {
+            TrashAction::Move(rows) | TrashAction::Restore(rows) | TrashAction::Purge(rows) => rows,
+        };
+        let targets = rows
+            .into_iter()
+            .map(target)
+            .collect::<LocalResult<Vec<_>>>()?;
+        if purge {
+            self.runtime
+                .block_on(LocalItemRepo::new(&pool).purge_confirmed(storage, vault, &targets))
+                .map_err(|e| LocalError::Service(e.to_string()))
+        } else {
+            self.runtime_block_on(
+                LocalServices::new(&pool, key.as_ref())
+                    .change_trash_batch(storage, vault, &targets, restore),
+            )
         }
     }
 }

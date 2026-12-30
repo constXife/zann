@@ -120,13 +120,12 @@ impl<'a> LocalServices<'a> {
     }
 
     async fn unique_restored_path(
-        &self,
+        tx: &mut sqlx_sqlite::SqliteConnection,
         storage_id: Uuid,
         vault_id: Uuid,
         item_id: Uuid,
         base_path: &str,
     ) -> ServiceResult<String> {
-        let repo = LocalItemRepo::new(self.pool);
         let (folder, name) = Self::split_path(base_path);
         for idx in 0..50 {
             let suffix = if idx == 0 {
@@ -148,10 +147,14 @@ impl<'a> LocalServices<'a> {
             if candidate_path.len() > MAX_ITEM_PATH_LEN {
                 continue;
             }
-            let existing = repo
-                .get_active_by_vault_path(storage_id, vault_id, &candidate_path)
-                .await
-                .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?;
+            let existing = LocalItemRepo::get_active_by_vault_path_in(
+                &mut *tx,
+                storage_id,
+                vault_id,
+                &candidate_path,
+            )
+            .await
+            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?;
             if existing.is_none_or(|item| item.id == item_id) {
                 return Ok(candidate_path);
             }

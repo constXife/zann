@@ -18,8 +18,8 @@ impl From<TrashTargetFfi> for TrashTarget {
 
 #[derive(uniffi::Enum)]
 pub enum TrashActionFfi {
-    Move { item: TrashTargetFfi },
-    Restore { item: TrashTargetFfi },
+    Move { items: Vec<TrashTargetFfi> },
+    Restore { items: Vec<TrashTargetFfi> },
     Purge { items: Vec<TrashTargetFfi> },
 }
 
@@ -43,8 +43,12 @@ impl CoreFacade {
         action: TrashActionFfi,
     ) -> CoreResult<()> {
         let action = match action {
-            TrashActionFfi::Move { item } => TrashAction::Move(item.into()),
-            TrashActionFfi::Restore { item } => TrashAction::Restore(item.into()),
+            TrashActionFfi::Move { items } => {
+                TrashAction::Move(items.into_iter().map(Into::into).collect())
+            }
+            TrashActionFfi::Restore { items } => {
+                TrashAction::Restore(items.into_iter().map(Into::into).collect())
+            }
             TrashActionFfi::Purge { items } => {
                 TrashAction::Purge(items.into_iter().map(Into::into).collect())
             }

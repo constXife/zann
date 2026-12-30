@@ -153,6 +153,15 @@ impl<'a> LocalItemRepo<'a> {
         vault_id: Uuid,
         path: &str,
     ) -> Result<Option<LocalItem>, sqlx_core::Error> {
+        Self::get_active_by_vault_path_in(self.pool, storage_id, vault_id, path).await
+    }
+
+    pub(crate) async fn get_active_by_vault_path_in<'e>(
+        executor: impl sqlx_core::executor::Executor<'e, Database = crate::Sqlite>,
+        storage_id: Uuid,
+        vault_id: Uuid,
+        path: &str,
+    ) -> Result<Option<LocalItem>, sqlx_core::Error> {
         query_as!(
             LocalItem,
             r#"
@@ -177,12 +186,20 @@ impl<'a> LocalItemRepo<'a> {
             vault_id,
             path
         )
-        .fetch_optional(self.pool)
+        .fetch_optional(executor)
         .await
     }
 
     pub async fn get_by_id(
         &self,
+        storage_id: Uuid,
+        item_id: Uuid,
+    ) -> Result<Option<LocalItem>, sqlx_core::Error> {
+        Self::get_by_id_in(self.pool, storage_id, item_id).await
+    }
+
+    pub(crate) async fn get_by_id_in<'e>(
+        executor: impl sqlx_core::executor::Executor<'e, Database = crate::Sqlite>,
         storage_id: Uuid,
         item_id: Uuid,
     ) -> Result<Option<LocalItem>, sqlx_core::Error> {
@@ -209,7 +226,7 @@ impl<'a> LocalItemRepo<'a> {
             storage_id,
             item_id
         )
-        .fetch_optional(self.pool)
+        .fetch_optional(executor)
         .await
     }
 

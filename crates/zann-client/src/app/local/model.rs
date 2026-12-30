@@ -322,7 +322,7 @@ pub struct TrashTarget {
 }
 
 pub enum TrashAction {
-    Move(TrashTarget),
-    Restore(TrashTarget),
+    Move(Vec<TrashTarget>),
+    Restore(Vec<TrashTarget>),
     Purge(Vec<TrashTarget>),
 }
