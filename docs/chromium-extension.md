@@ -126,6 +126,36 @@ consent sheet closes the toolbar popup. Activating an already-open granted tab
 installs idempotently. Native/locked-vault errors preserve the admitted chooser's
 retry action; they do not get confused with iframe admission failures.
 
+## Split sign-in
+
+Select an account on the email or username step. Press Next on the site
+yourself and select the account again for the password or verification
+code. Each selection applies only to the current step. This works across
+page loads and in-place form changes. Refresh an open toolbar popup after
+a form change. For a combined form, select the checkbox to include a code.
+
+A standalone identifier qualifies through username autocomplete or a login
+hint. Email alone needs nearby sign-in or continuation text. Subscription,
+search and registration hints suppress standalone suggestions. If there is
+no recognized form, selecting a matching toolbar row copies its username
+to the clipboard. Chrome controls clipboard access. The extension does
+not read or automatically clear the clipboard. **Link website** remains
+available on a form-free page.
+
+On granted sites the listener starts at `document_start`. Clicking a field
+that already has focus can open the chooser while the page is loading.
+Username-only forms do not trigger a speculative lookup. Before copying
+or inserting a username, the extension checks the current native login
+revision and browser document. Neither action requests a password or
+updates saved usage.
+
+After an insertion the worker remembers one opaque login ID per tab for
+up to two minutes, across at most 64 tabs. This hint applies only to the
+same HTTPS origin, pairing, storage, vault and selection generation. A
+worker restart discards it. Rust ranks the current admitted rows with a
+temporary usage projection. Match quality still has priority. A link to
+an SSO portal does not authorize filling there.
+
 ## Link a website
 
 On an HTTPS site, open the toolbar and choose **Link website**, even if there
@@ -205,7 +235,9 @@ users who do not grant a site keep the `activeTab` toolbar workflow.
 
 Inspection examines at most 5,000 elements, 100 open shadow roots and 200 visible
 inputs. It excludes disabled, readonly, hidden, transparent and inert fields,
-groups by form/root, and requires one unambiguous login password target. Open
+groups by form/root, and requires one unambiguous current password field
+for password insertion. Before each write it checks the field references,
+roles, types and autocomplete attributes again. Open
 shadow DOM is supported; closed shadow roots, inaccessible/sandboxed documents,
 unsupported form structures and cross-origin frames are refused. New-password
 fields receive only explicitly generated values, not existing vault passwords.

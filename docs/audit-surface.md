@@ -216,6 +216,14 @@ read-only iframe ancestor origins and active tab before release. Detection in
 document. A paired login or OTP form can send the site context to the local
 daemon during discovery and rank the first page with profile-local usage.
 Missing pairing and generation-only forms must not launch the host.
+Check `apps/extension/src/{fields,autofill,continuation}.js` for split sign-in.
+A username-only action must check native revision, pairing and document
+without requesting a password. Only the toolbar may copy a username on a
+form-free page. Reclassify the form before dispatch and between writes.
+Verify that an input handler replacing or retyping the next field stops
+insertion. The worker accepts step hints from the packaged popup and its
+own inline controller. Hints are bounded, scoped to tab, origin, pairing
+and vault generation, and affect only transient ranking of admitted rows.
 Review `apps/extension/src/prepared-logins.js` for separate staging and opening
 challenges. Only the inert verified frame can receive labels and icons before
 focus. A trusted primary pointer press may start the stored pairing read

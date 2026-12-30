@@ -21,7 +21,11 @@ test('global suggestions and exact passkey grants are independent through revoke
       registerContentScripts: async ([script]) => { assert.ok(!registrations.has(script.id)); registrations.set(script.id, script); },
       updateContentScripts: async ([script]) => { assert.ok(registrations.has(script.id)); registrations.set(script.id, script); },
       unregisterContentScripts: async ({ ids }) => ids.forEach(id => registrations.delete(id)),
-      executeScript: async script => { assert.deepEqual(script.target, { tabId: 5, documentIds: ['current'] }); injections.push(script.files[0]); }
+      executeScript: async script => {
+        assert.deepEqual(script.target, { tabId: 5, documentIds: ['current'] });
+        assert.equal(script.injectImmediately, true);
+        injections.push(script.files[0]);
+      }
     }
   };
   const locks = { request: (_, run) => run() };
@@ -33,7 +37,11 @@ test('global suggestions and exact passkey grants are independent through revoke
     assert.deepEqual(await siteAccess(chrome, 'http://example.test'), { suggestions: false, passkeys: false });
     const inline = registrations.get('zann-inline-sites');
     assert.deepEqual(inline?.matches, any ? [global] : local ? [exact] : undefined);
-    if (inline) { assert.equal(inline.allFrames, false); assert.equal(inline.world, 'ISOLATED'); }
+    if (inline) {
+      assert.equal(inline.runAt, 'document_start');
+      assert.equal(inline.allFrames, false);
+      assert.equal(inline.world, 'ISOLATED');
+    }
     for (const id of ['zann-passkey-main', 'zann-passkey-bridge']) {
       assert.deepEqual(registrations.get(id)?.matches, local ? [exact] : undefined);
     }

@@ -4,7 +4,7 @@ import { VirtualLoginList } from './login-list.js';
 await init();
 const $ = id => document.getElementById(id);
 $('brand').prepend(keyIcon(document));
-let port, opening, busy = true, host, reportedHeight;
+let progress, port, opening, busy = true, host, reportedHeight;
 const loginList = new VirtualLoginList({
   root: $('items'), search: $('login-search'), input: $('login-filter'), count: $('login-count'), empty: $('login-empty'), maxHeight: 192,
   messages: { empty: 'Для этого сайта нет сохранённых логинов.', noResults: 'Нет логинов по этому запросу.', count: (found, total) => found === total ? `Логинов: ${total}` : `${found} из ${total}` },
@@ -26,6 +26,8 @@ function buttons(disabled) {
   for (const id of ['retry', 'generate', 'use-generated']) $(id).disabled = disabled;
 }
 function clear() {
+  clearTimeout(progress);
+  $('loading').hidden = true;
   document.body.classList.remove('retain-list');
   loginList.clear();
   for (const id of ['retry', 'generate', 'use-generated']) $(id).hidden = true;
@@ -75,9 +77,16 @@ function receive(message) {
     return;
   }
   if (message.type === 'key') { key(message.key); return; }
-  if (message.type === 'context') { host = message.host; $('mode').hidden = message.kind !== 'otp'; }
+  if (message.type === 'context') {
+    host = message.host;
+    const label = { username: 'Только логин', otp: 'Код 2FA' }[message.kind];
+    $('mode').hidden = !label; $('mode').textContent = label ?? '';
+  }
   if (message.type === 'new-password') { clear(); $('status').textContent = 'Надёжный пароль для нового аккаунта'; $('generate').hidden = false; buttons(false); }
-  if (message.type === 'loading') { clear(); $('status').textContent = 'Ищем все подходящие логины…'; buttons(true); }
+  if (message.type === 'loading') {
+    clear(); $('status').textContent = ''; buttons(true);
+    progress = setTimeout(() => { $('loading').hidden = false; }, 150);
+  }
   if (message.type === 'append') { loginList.append(message.items); return; }
   if (message.type === 'icons') { loginList.addIcons(message.icons); return; }
   if (message.type === 'activate') {

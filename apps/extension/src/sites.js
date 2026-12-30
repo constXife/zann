@@ -1,6 +1,6 @@
 // Chrome owns the optional host grants and persistent registrations.
 export const allHttps = 'https://*/*';
-const inlineScript = { id: 'zann-inline-sites', js: ['content.js'], allFrames: false, runAt: 'document_idle', world: 'ISOLATED' };
+const inlineScript = { id: 'zann-inline-sites', js: ['content.js'], allFrames: false, runAt: 'document_start', world: 'ISOLATED' };
 const passkeyScripts = [
   { id: 'zann-passkey-bridge', js: ['passkey-isolated-content.js'], allFrames: true, runAt: 'document_start', world: 'ISOLATED' },
   { id: 'zann-passkey-main', js: ['passkey-main-content.js'], allFrames: true, runAt: 'document_start', world: 'MAIN' }
@@ -52,7 +52,9 @@ export async function installInTab(chrome, tabId) {
     const target = { tabId, documentIds: [frame.documentId] };
     // Existing documents need the isolated bridge ready before the page shim.
     const scripts = access.passkeys ? [...passkeyScripts, inlineScript] : [inlineScript];
-    for (const { js: files, world } of scripts) await chrome.scripting.executeScript({ target, files, world });
+    for (const { js: files, world, runAt } of scripts) {
+      await chrome.scripting.executeScript({ target, files, world, injectImmediately: runAt === 'document_start' });
+    }
   } catch (error) {
     // Activation and navigation can outlive their target. Leave the replacement
     // document to its own registration and keep all other API errors visible.

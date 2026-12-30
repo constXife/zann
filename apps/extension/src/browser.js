@@ -70,7 +70,7 @@ export class BrowserPage {
     let results;
     try { results = await this.chrome.scripting.executeScript({
       target: { tabId: target.tabId, documentIds: [target.frame.documentId] },
-      world: 'ISOLATED',
+      injectImmediately: true, world: 'ISOLATED',
       func: pageFields,
       args: [{ operation, topURL: target.top.url, frameURL: target.frame.url, ...args }]
     }); } catch (cause) { throw new PageError('This page can’t be filled. Open a working sign-in page, then try again.', { cause }); }

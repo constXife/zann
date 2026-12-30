@@ -113,7 +113,7 @@ export class PreparedLogins {
       this.dirty = false;
       await stream.step;
       this.signal.throwIfAborted();
-      const usage = await stream.usage();
+      const usage = await stream.usage(stream.scope);
       try {
         this.signal.throwIfAborted();
         const positions = stream.search.ranked_positions(usage, this.identity.server);

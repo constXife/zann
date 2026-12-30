@@ -252,6 +252,9 @@ browser-observed top document identity and the iframe's read-only ancestor
 origins, and injects released secrets directly
 into the selected document, never into the chooser. Both browser surfaces rank
 complete searches by native match quality and local successful-fill recency.
+A short-lived account hint for the same tab, origin and vault selection
+uses that same ranker during split sign-in. Username steps revalidate the
+native result revision and leave persistent usage untouched.
 Both surfaces share a virtual DOM list over the `zann-ui-core::login_list`
 view. Public title/username filtering preserves the established ordering and
 never changes native admission. The Chrome storage adapter retains only bounded opaque MRU identifiers, never
