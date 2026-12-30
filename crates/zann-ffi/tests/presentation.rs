@@ -10,10 +10,12 @@ use zann_ffi::{
 
 fn item(title: &str, type_id: &str, path: &str, deleted: bool) -> ItemSummary {
     ItemSummary {
+        revision: String::new(),
         id: title.into(),
         title: title.into(),
         path: path.into(),
         type_id: type_id.into(),
+        custom_icon_rgba: None,
         favicon_rgba: None,
         card_network: None,
         caption: None,

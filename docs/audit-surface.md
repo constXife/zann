@@ -49,6 +49,30 @@ The current surface covers:
   `crates/zann-server/src/domains/sync/http/v1/site_icons.rs` binds the
   authenticated account, vault and host to encrypted storage. The server
   enforces vault read access and keeps each account's collection private.
+- Item deletion passes through `crates/zann-ffi/src/trash.rs` and
+  `crates/zann-client-sqlite/src/local_vault/trash.rs`. Scope and confirmed row
+  revisions bind single items, selected groups and vault-wide emptying.
+  Moves and restores validate every target and write all changes and sync
+  intents in one SQLite transaction. A stale target aborts the group.
+  Sync still checks each item independently on the server. SQLite migration
+  0017 enables a scrubbed pending purge. The local item repository erases the
+  payload and all history within a single writer transaction. The server sync
+  handler checks the exact base sequence and write access. Migration 0007
+  prevents resurrection of the resulting payload-free deletion generation.
+  Offline clients learn of the purge on sync. Prior exports, snapshots and
+  backups remain independent copies.
+- User-selected item icons. `apps/apple/Zann/Vault/ItemIconImage.swift` bounds
+  local input files and decoded dimensions before producing a thumbnail.
+  The Apple `WebsiteIconPicker` and `WebsiteIconLookup` pass an explicitly
+  confirmed site through `crates/zann-ffi/src/website_icons.rs` to
+  `crates/zann-client/src/app/website_icons/`. Requests start at the public
+  HTTPS origin root without credentials, cookies, login paths or query strings.
+  DNS addresses are checked and pinned. Redirects, manifest and images stay
+  on the same origin. Download count, bytes, time and image dimensions are bounded.
+  The site can observe the caller's IP. No lookup runs on display or sync.
+  `crates/zann-core/src/item_icon.rs` admits fixed-size pixels from the encrypted
+  item. The icon shares the item's access and history. No image container,
+  file path or photo metadata enters sync. The browser icon cache stays separate.
 - local IPC authorization, replay protection, Noise/signature binding,
   private identity/pairing persistence and lifecycle in `crates/zann-daemon/**`;
 - the stateless framing/registration bridge in `crates/zann-native-host/**`

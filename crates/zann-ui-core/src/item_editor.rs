@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 pub use zann_core::secrets::FieldKind;
 use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
+pub use zann_core::ItemIcon;
 
 mod autofill;
 pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY};
@@ -187,6 +188,35 @@ fn template_fields(type_id: &str) -> Result<Vec<DraftField>, DraftError> {
     })
 }
 impl ItemDraft {
+    /// Only expose the origin of an unmasked website from the current draft.
+    /// Paths, query parameters, credentials and fragments never seed a lookup.
+    pub fn icon_website(&self) -> Option<String> {
+        let origin = |field: &DraftField| {
+            if field.value.kind != FieldKind::Url || field.masked_for(&self.type_id) {
+                return None;
+            }
+            zann_autofill::SiteUrl::parse(field.value.value.trim())
+                .ok()
+                .map(|site| site.origin_url())
+        };
+        if self.type_id == "login" {
+            return self
+                .login_websites()
+                .ok()?
+                .iter()
+                .find_map(|site| origin(&self.fields[site.url_index]));
+        }
+        self.fields.iter().find_map(origin)
+    }
+
+    pub fn custom_icon(&self) -> Option<ItemIcon> {
+        ItemIcon::from_payload(&self.payload)
+    }
+
+    pub fn set_custom_icon(&mut self, icon: Option<ItemIcon>) {
+        ItemIcon::replace(&mut self.payload, icon);
+    }
+
     /// The editable name, separate from the folder containing the item.
     pub fn name(&self) -> &str {
         self.path

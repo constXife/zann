@@ -1694,6 +1694,8 @@ mod kdf_identity;
 pub use account_keys::AccountKeyEnrollment;
 pub mod local;
 pub mod unlock;
+#[cfg(feature = "website-icons")]
+pub mod website_icons;
 
 mod backup;
 pub use backup::{BackupImportSession, BackupVaultSpec, BACKUP_MAX_VAULTS};

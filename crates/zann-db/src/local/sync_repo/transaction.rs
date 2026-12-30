@@ -21,6 +21,25 @@ pub(super) async fn finish_transaction<T>(
     }
 }
 
+// Called only after the exact item and pending proofs for the complete
+// page have been checked in this writer transaction.
+async fn purge_projection(
+    tx: &mut Transaction<'static, Sqlite>,
+    scope: LocalSyncScope,
+    id: Uuid,
+) -> Result<(), LocalSyncError> {
+    for sql in [
+        "DELETE FROM item_history WHERE storage_id=? AND vault_id=? AND item_id=?",
+        "DELETE FROM items_cache WHERE storage_id=? AND vault_id=? AND id=?",
+    ] {
+        query!(sql, scope.storage_id, scope.vault_id, id)
+            .execute(&mut **tx)
+            .await
+            .map_err(LocalSyncError::Database)?;
+    }
+    Ok(())
+}
+
 pub(super) async fn commit_push_in(
     tx: &mut Transaction<'static, Sqlite>,
     commit: &PushCommit,
@@ -59,8 +78,12 @@ pub(super) async fn commit_push_in(
                 expected_item,
                 item,
             } => {
-                apply_item_projection(tx, commit.scope, pending.item_id, expected_item, item)
-                    .await?;
+                if pending.operation == ChangeType::Purge {
+                    purge_projection(tx, commit.scope, pending.item_id).await?;
+                } else {
+                    apply_item_projection(tx, commit.scope, pending.item_id, expected_item, item)
+                        .await?;
+                }
                 delete_pending_exact(tx, commit.scope, pending).await?;
                 applied += 1;
             }
@@ -109,6 +132,10 @@ pub(super) async fn commit_pull_in(
 
     let mut history_entries = 0;
     for change in &page.changes {
+        if change.purge {
+            purge_projection(tx, page.scope, change.item.id).await?;
+            continue;
+        }
         apply_item_projection(
             tx,
             page.scope,

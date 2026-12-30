@@ -1,4 +1,4 @@
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::Utc;
 use uuid::Uuid;
 
 use zann_core::{ChangeType, EncryptedPayload, ServiceError, ServiceResult, SyncStatus, VaultKind};
@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 
 use crate::local::{
     HistorySource, HistorySyncStatus, KeyWrapType, LocalItemHistory, LocalItemHistoryRepo,
-    LocalItemRepo, LocalPendingChange, LocalVault, LocalVaultRepo, PendingChangeRepo,
+    LocalItemRepo, LocalPendingChange, LocalVault, LocalVaultRepo,
 };
 use crate::SqlitePool;
 
@@ -120,13 +120,12 @@ impl<'a> LocalServices<'a> {
     }
 
     async fn unique_restored_path(
-        &self,
+        tx: &mut sqlx_sqlite::SqliteConnection,
         storage_id: Uuid,
         vault_id: Uuid,
         item_id: Uuid,
         base_path: &str,
     ) -> ServiceResult<String> {
-        let repo = LocalItemRepo::new(self.pool);
         let (folder, name) = Self::split_path(base_path);
         for idx in 0..50 {
             let suffix = if idx == 0 {
@@ -148,10 +147,14 @@ impl<'a> LocalServices<'a> {
             if candidate_path.len() > MAX_ITEM_PATH_LEN {
                 continue;
             }
-            let existing = repo
-                .get_active_by_vault_path(storage_id, vault_id, &candidate_path)
-                .await
-                .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?;
+            let existing = LocalItemRepo::get_active_by_vault_path_in(
+                &mut *tx,
+                storage_id,
+                vault_id,
+                &candidate_path,
+            )
+            .await
+            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?;
             if existing.is_none_or(|item| item.id == item_id) {
                 return Ok(candidate_path);
             }
@@ -472,6 +475,12 @@ impl<'a> LocalServices<'a> {
             return Err(ServiceError::new("item_not_found", "item not found"));
         };
 
+        if item.deleted_at.is_some() {
+            return Err(ServiceError::new(
+                "item_deleted",
+                "restore the item from trash first",
+            ));
+        }
         let history_repo = LocalItemHistoryRepo::new(self.pool);
         let history = history_repo
             .get_by_item_entry(storage_id, item_id, entry_id)
@@ -553,148 +562,6 @@ impl<'a> LocalServices<'a> {
 
         Ok(())
     }
-
-    pub async fn restore_item(&self, storage_id: Uuid, item_id: Uuid) -> ServiceResult<()> {
-        let repo = LocalItemRepo::new(self.pool);
-        let Some(mut item) = repo
-            .get_by_id(storage_id, item_id)
-            .await
-            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?
-        else {
-            return Err(ServiceError::new("item_not_found", "item not found"));
-        };
-        if item.deleted_at.is_none() {
-            return Err(ServiceError::new("item_not_deleted", "item is not deleted"));
-        }
-        self.decrypt_payload(storage_id, item.vault_id, item.id, &item.payload_enc)
-            .await?;
-        let expected = item.clone();
-        let pending_repo = PendingChangeRepo::new(self.pool);
-        let pending = pending_repo
-            .list_by_item(storage_id, item_id)
-            .await
-            .map_err(|err| ServiceError::new("pending_change_failed", err.to_string()))?;
-        let has_pending_create = pending
-            .iter()
-            .any(|change| change.operation == ChangeType::Create && change.base_seq.is_none());
-        let was_local_only_delete = item.sync_status == SyncStatus::LocalDeleted;
-        if let Some(existing) = repo
-            .get_active_by_vault_path(storage_id, item.vault_id, &item.path)
-            .await
-            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?
-        {
-            if existing.id != item.id {
-                let updated_path = self
-                    .unique_restored_path(storage_id, item.vault_id, item.id, &item.path)
-                    .await?;
-                item.path = updated_path;
-                item.name = Self::name_from_path(&item.path);
-            }
-        }
-        let prev_version = item.version;
-        item.deleted_at = None;
-        item.sync_status = SyncStatus::Modified;
-        item.updated_at = Utc::now();
-        item.version = item.version.saturating_add(1);
-        if has_pending_create || was_local_only_delete {
-            self.commit_item_edit(
-                &expected,
-                &item,
-                None,
-                Some(&LocalPendingChange {
-                    metadata: item.metadata.clone(),
-                    id: Uuid::now_v7(),
-                    storage_id,
-                    vault_id: item.vault_id,
-                    item_id: item.id,
-                    operation: ChangeType::Create,
-                    payload_enc: Some(item.payload_enc.clone()),
-                    checksum: Some(item.checksum.clone()),
-                    path: Some(item.path.clone()),
-                    name: Some(item.name.clone()),
-                    type_id: Some(item.type_id.clone()),
-                    base_seq: None,
-                    created_at: item.updated_at,
-                }),
-            )
-            .await?;
-        } else {
-            self.commit_item_edit(
-                &expected,
-                &item,
-                None,
-                Some(&LocalPendingChange {
-                    metadata: item.metadata.clone(),
-                    id: Uuid::now_v7(),
-                    storage_id,
-                    vault_id: item.vault_id,
-                    item_id: item.id,
-                    operation: ChangeType::Restore,
-                    payload_enc: Some(item.payload_enc.clone()),
-                    checksum: Some(item.checksum.clone()),
-                    path: Some(item.path.clone()),
-                    name: Some(item.name.clone()),
-                    type_id: Some(item.type_id.clone()),
-                    base_seq: Some(prev_version),
-                    created_at: item.updated_at,
-                }),
-            )
-            .await?;
-        }
-        Ok(())
-    }
-
-    pub async fn purge_item(&self, storage_id: Uuid, item_id: Uuid) -> ServiceResult<()> {
-        let repo = LocalItemRepo::new(self.pool);
-        let Some(item) = repo
-            .get_by_id(storage_id, item_id)
-            .await
-            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?
-        else {
-            return Err(ServiceError::new("item_not_found", "item not found"));
-        };
-        if item.deleted_at.is_none() {
-            return Err(ServiceError::new("item_not_deleted", "item is not deleted"));
-        }
-        let pending_repo = PendingChangeRepo::new(self.pool);
-        let _ = pending_repo.delete_by_item(storage_id, item_id).await;
-        repo.delete_by_id(storage_id, item_id)
-            .await
-            .map_err(|err| ServiceError::new("item_delete_failed", err.to_string()))?;
-        Ok(())
-    }
-
-    pub async fn purge_trash(
-        &self,
-        storage_id: Uuid,
-        older_than_days: Option<u32>,
-    ) -> ServiceResult<usize> {
-        let cutoff = older_than_days.map(|days| Utc::now() - ChronoDuration::days(days as i64));
-        let pending_repo = PendingChangeRepo::new(self.pool);
-        let pending = pending_repo
-            .list_by_storage(storage_id)
-            .await
-            .map_err(|err| ServiceError::new("pending_change_failed", err.to_string()))?;
-        let pending_items: std::collections::HashSet<Uuid> =
-            pending.into_iter().map(|p| p.item_id).collect();
-
-        let repo = LocalItemRepo::new(self.pool);
-        let items = repo
-            .list_deleted_before(storage_id, cutoff)
-            .await
-            .map_err(|err| ServiceError::new("item_lookup_failed", err.to_string()))?;
-
-        let mut removed = 0usize;
-        for item in items {
-            if pending_items.contains(&item.id) {
-                continue;
-            }
-            if repo.delete_by_id(storage_id, item.id).await.is_ok() {
-                removed += 1;
-            }
-        }
-        Ok(removed)
-    }
 }
 
 mod app;
@@ -704,6 +571,7 @@ mod items;
 mod passkey;
 mod site_icon_sync;
 mod site_icons;
+mod trash;
 pub use browser::{BrowserLoginPage, BrowserLoginSnapshot, BrowserReadError, BrowserRevision};
 pub use site_icon_sync::AmbiguousSiteIconCommit;
 mod storages;

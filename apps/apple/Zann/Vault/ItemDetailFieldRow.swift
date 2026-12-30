@@ -89,19 +89,21 @@ struct ItemDetailFieldRow: View {
                     .help(revealHelp)
                     .accessibilityLabel(revealHelp)
                     .accessibilityIdentifier("detail.reveal.\(field.key)")
+                } else if let websiteURL {
+                    Button {
+                        openURL(websiteURL) { accepted in openFailed = !accepted }
+                    } label: {
+                        Image(systemName: "arrow.up.right.square")
+                            .frame(width: Self.accessoryWidth)
+                            .appleTouchTarget()
+                    }
+                    .buttonStyle(.borderless)
+                    .help(strings("items.openWebsite"))
+                    .accessibilityLabel(strings("items.openWebsite"))
+                } else {
+                    // Keep Copy aligned with rows that have a trailing action or countdown.
+                    Spacer(minLength: 0).frame(width: Self.accessoryWidth)
                 }
-            }
-            if let websiteURL {
-                Button {
-                    openURL(websiteURL) { accepted in openFailed = !accepted }
-                } label: {
-                    Image(systemName: "arrow.up.right.square")
-                        .frame(width: Self.accessoryWidth)
-                        .appleTouchTarget()
-                }
-                .buttonStyle(.borderless)
-                .help(strings("items.openWebsite"))
-                .accessibilityLabel(strings("items.openWebsite"))
             }
         }
     }

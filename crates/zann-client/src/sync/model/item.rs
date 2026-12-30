@@ -592,7 +592,9 @@ pub(super) fn validate_pending_shape(
     match operation {
         ChangeType::Create if has_projection && base_seq.is_none() => Ok(()),
         ChangeType::Update | ChangeType::Restore if has_projection && base_seq.is_some() => Ok(()),
-        ChangeType::Delete if payload.is_none() && checksum.is_none() && base_seq.is_some() => {
+        ChangeType::Delete | ChangeType::Purge
+            if payload.is_none() && checksum.is_none() && base_seq.is_some() =>
+        {
             Ok(())
         }
         _ => Err(SyncModelError::InvalidPendingProof),

@@ -227,6 +227,7 @@ pub(crate) struct ValidatedPullPage {
 }
 
 pub(crate) struct ValidatedPullChange {
+    pub(crate) purge: bool,
     pub(crate) item: ItemProjection,
     pub(crate) history: Vec<HistoryProjection>,
 }
@@ -536,6 +537,27 @@ fn validate_next_seq(value: i64, previous: Option<SyncSeq>) -> Result<SyncSeq, W
     Ok(seq)
 }
 
+fn validate_purge(
+    operation: ChangeType,
+    id: Uuid,
+    path: &str,
+    metadata: &zann_core::ItemMetadata,
+    checksum: ContentChecksum,
+    history: &[HistoryProjection],
+) -> Result<bool, WireError> {
+    if operation != ChangeType::Purge {
+        return Ok(false);
+    }
+    if !history.is_empty()
+        || path != id.to_string()
+        || *metadata != Default::default()
+        || checksum != ContentChecksum::for_ciphertext(&[])?
+    {
+        return Err(WireError::new(WireErrorKind::Payload));
+    }
+    Ok(true)
+}
+
 fn validate_personal_change(
     scope: SyncScope,
     key: &VaultPayloadKey,
@@ -566,7 +588,7 @@ fn validate_personal_change(
                 zann_core::item_policy::passkey_rp_projection(&decoded).map(str::to_string);
             (payload, server_checksum, None)
         }
-        ChangeType::Delete => {
+        ChangeType::Delete | ChangeType::Purge => {
             if change.payload_enc.is_some() {
                 return Err(WireError::new(WireErrorKind::Payload));
             }
@@ -578,7 +600,16 @@ fn validate_personal_change(
     };
 
     let history = validate_personal_history(scope, item_id, &change.type_id, key, change.history)?;
+    let purge = validate_purge(
+        operation,
+        item_id,
+        &change.path,
+        &change.metadata,
+        server_checksum,
+        &history,
+    )?;
     Ok(ValidatedPullChange {
+        purge,
         item: ItemProjection::validated(
             scope,
             item_id,
@@ -610,7 +641,7 @@ fn validate_shared_change(
     let updated_at = strict_timestamp(&change.updated_at)?;
     // Validate the server checksum's syntax, but never retain it for a shared
     // plaintext response. The local checksum covers the new local ciphertext.
-    let _server_checksum = ContentChecksum::parse(&change.checksum)?;
+    let server_checksum = ContentChecksum::parse(&change.checksum)?;
 
     let (payload_enc, checksum, deleted_at) = match operation {
         ChangeType::Create | ChangeType::Update => {
@@ -624,7 +655,7 @@ fn validate_shared_change(
             let checksum = ContentChecksum::for_ciphertext(&payload_enc)?;
             (payload_enc, checksum, None)
         }
-        ChangeType::Delete => {
+        ChangeType::Delete | ChangeType::Purge => {
             if change.payload.is_some() {
                 return Err(WireError::new(WireErrorKind::Payload));
             }
@@ -636,7 +667,16 @@ fn validate_shared_change(
     };
 
     let history = validate_shared_history(scope, item_id, &change.type_id, key, change.history)?;
+    let purge = validate_purge(
+        operation,
+        item_id,
+        &change.path,
+        &change.metadata,
+        server_checksum,
+        &history,
+    )?;
     Ok(ValidatedPullChange {
+        purge,
         item: ItemProjection::validated(
             scope,
             item_id,
@@ -796,7 +836,7 @@ pub(crate) fn validate_push_response(
         let (seq, updated_at, deleted_at) = applied
             .remove(&item_id)
             .ok_or_else(|| WireError::new(WireErrorKind::Page))?;
-        let expected_deleted = matches!(proof.operation(), ChangeType::Delete);
+        let expected_deleted = matches!(proof.operation(), ChangeType::Delete | ChangeType::Purge);
         if deleted_at.is_some() != expected_deleted {
             return Err(WireError::new(WireErrorKind::Page));
         }
@@ -979,13 +1019,18 @@ fn validate_typed_payload(payload: &EncryptedPayload, type_id: &str) -> Result<(
 fn pull_operation(value: i32) -> Result<ChangeType, WireError> {
     let operation = ChangeType::try_from(value).map_err(|_| WireError::new(WireErrorKind::Enum))?;
     match operation {
-        ChangeType::Create | ChangeType::Update | ChangeType::Delete => Ok(operation),
+        ChangeType::Create | ChangeType::Update | ChangeType::Delete | ChangeType::Purge => {
+            Ok(operation)
+        }
         ChangeType::Restore => Err(WireError::new(WireErrorKind::Enum)),
     }
 }
 
 fn history_operation(value: i32) -> Result<ChangeType, WireError> {
-    ChangeType::try_from(value).map_err(|_| WireError::new(WireErrorKind::Enum))
+    match ChangeType::try_from(value) {
+        Ok(ChangeType::Purge) | Err(_) => Err(WireError::new(WireErrorKind::Enum)),
+        Ok(op) => Ok(op),
+    }
 }
 
 fn parse_uuid(value: &str) -> Result<Uuid, WireError> {

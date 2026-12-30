@@ -703,20 +703,30 @@ pub use view::ListEmptyState;
 struct ItemSummaryView {
     button_id: cosmic::iced::widget::Id,
     summary: ItemSummary,
-    favicon: Option<widget::icon::Handle>,
+    raster: Option<widget::icon::Handle>,
 }
 
 impl ItemSummaryView {
-    fn new(summary: ItemSummary) -> Self {
-        // Reuse the same raster handle across redraws so Iced can cache it.
-        let favicon = summary
-            .favicon_rgba
-            .as_ref()
-            .filter(|pixels| pixels.len() == zann_core::SITE_ICON_RGBA_BYTES)
-            .map(|pixels| widget::icon::from_raster_pixels(16, 16, pixels.clone()));
+    fn new(mut summary: ItemSummary) -> Self {
+        // Transfer the pixels once so Iced can cache the handle across redraws.
+        let raster = match summary.custom_icon.take() {
+            Some(icon) => {
+                let side = zann_core::ItemIcon::SIDE;
+                Some(widget::icon::from_raster_pixels(
+                    side,
+                    side,
+                    icon.into_rgba(),
+                ))
+            }
+            None => summary
+                .favicon_rgba
+                .take()
+                .filter(|pixels| pixels.len() == zann_core::SITE_ICON_RGBA_BYTES)
+                .map(|pixels| widget::icon::from_raster_pixels(16, 16, pixels)),
+        };
         Self {
             summary,
-            favicon,
+            raster,
             button_id: cosmic::iced::widget::Id::unique(),
         }
     }

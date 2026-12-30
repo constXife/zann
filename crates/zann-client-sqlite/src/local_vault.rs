@@ -506,6 +506,7 @@ mod session;
 mod sync_progress;
 
 mod items;
+mod trash;
 
 mod maintenance;
 

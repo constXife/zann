@@ -62,7 +62,8 @@ if another row would admit it. Otherwise any matching rule for the explicit
 origin can admit it. For unlisted origins, domain and regex rules can apply.
 The browser receives one result per login, with the best admitted match's
 quality and saved host. Ties follow saved order. Fill checks the current
-payload again. The vault list uses the first website for the item icon.
+payload again. The vault list uses the first website for the automatic site
+icon. Choosing a custom item icon overrides it without changing website rules.
 
 ## Matching cost
 

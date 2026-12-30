@@ -1,4 +1,5 @@
 use super::*;
+use chrono::{DateTime, Utc};
 use sqlx_core::query_builder::QueryBuilder;
 use sqlx_sqlite::Sqlite;
 use zann_core::{ItemCounts, UpdatedRange};
@@ -17,7 +18,8 @@ impl LocalItemRepo<'_> {
             .push(" FROM items_cache AS i WHERE storage_id = ")
             .push_bind(storage)
             .push(" AND vault_id = ")
-            .push_bind(vault);
+            .push_bind(vault)
+            .push(" AND (i.deleted_at IS NULL OR NOT EXISTS (SELECT 1 FROM pending_changes p WHERE p.storage_id=i.storage_id AND p.item_id=i.id AND p.operation=5))");
         if let Some(range) = updated {
             query
                 .push(" AND ")

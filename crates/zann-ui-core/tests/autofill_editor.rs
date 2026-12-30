@@ -235,3 +235,20 @@ fn regex_budget_allows_replacement_and_rejects_an_extra_pattern_without_mutation
     draft.set_login_match_rules(16, pattern()).unwrap();
     assert!(draft.save().is_ok());
 }
+
+#[test]
+fn icon_address_tracks_the_first_visible_website_without_private_url_parts() {
+    let mut draft = ItemDraft::create("login").unwrap();
+    assert_eq!(draft.icon_website(), None);
+    let index = draft.login_websites().unwrap()[0].url_index;
+    draft.fields[index].value.value = "https://accounts.example.org/a?q=private#hidden".into();
+    assert_eq!(
+        draft.icon_website().as_deref(),
+        Some("https://accounts.example.org/")
+    );
+    draft.fields[index].value.value = "https://user@example.org/".into();
+    assert_eq!(draft.icon_website(), None);
+    let masked = r#"{"v":1,"typeId":"login","fields":{"url":{"kind":"url","value":"https://hidden.example.org/","meta":{"masked":true}}}}"#;
+    let draft = ItemDraft::edit("login".into(), masked).unwrap();
+    assert_eq!(draft.icon_website(), None);
+}

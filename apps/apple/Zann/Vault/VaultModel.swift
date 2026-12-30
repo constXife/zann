@@ -76,17 +76,27 @@ final class VaultModel: ObservableObject {
     @Published private(set) var detail: Detail?
     @Published private(set) var detailLoading = false
 
-    var canEdit: Bool { history == nil && detail != nil && detail?.id == selectedItemID && !switching && contextReady }
+    var selectedRow: ItemSummary? { visibleItems.first { $0.id == selectedItemID } }
+    var canEdit: Bool {
+        selectedRow?.deleted == false && detail?.id == selectedItemID && history == nil &&
+        !switching && contextReady && !changingTrash && trashPrompt == nil
+    }
+
+    @Published var trashPrompt: TrashPrompt?
+    @Published private(set) var changingTrash = false
+    var canChangeTrash: Bool {
+        contextReady && !switching && !syncing && !changingTrash && !selectingAll && editor == nil && history == nil && trashPrompt == nil
+    }
     @Published private(set) var error: String?
 
     @Published var categoryID: String {
-        didSet { if categoryID != oldValue { refreshVisible() } }
+        didSet { if categoryID != oldValue { filterChanged() } }
     }
 
     /// Narrows the list to a folder and everything below it; the sidebar
     /// pairs it with the "all" category.
     @Published var folder = FolderFilterFfi.any {
-        didSet { if folder != oldValue { refreshVisible() } }
+        didSet { if folder != oldValue { filterChanged() } }
     }
 
     @Published var query = "" {
@@ -107,7 +117,9 @@ final class VaultModel: ObservableObject {
     /// The next page is loading.
     @Published private(set) var loadingMore = false
 
-    @Published private(set) var selectedItemID: String?
+    @Published private(set) var itemSelection = ItemSelection()
+    @Published private(set) var selectingAll = false
+    var selectedItemID: String? { itemSelection.singleID }
     /// The open create or edit form; at most one at a time.
     @Published private(set) var history: ItemHistoryModel?
     @Published private(set) var editor: ItemEditorModel?
@@ -217,7 +229,7 @@ final class VaultModel: ObservableObject {
         autoSync = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if !self.switching, self.contextReady, let ticket = self.schedule.takeDue() {
+                if !self.switching, !self.changingTrash, self.trashPrompt == nil, self.contextReady, let ticket = self.schedule.takeDue() {
                     await self.start(ticket).value
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -240,6 +252,8 @@ final class VaultModel: ObservableObject {
     /// The vault is locking: nothing more is due, and a sync still running
     /// (which the core's lock cancels) schedules nothing.
     func stopAutoSync() {
+        selectingAll = false
+        trashPrompt = nil
         discardHistory()
         contextGeneration += 1
         syncRunID = nil
@@ -253,7 +267,7 @@ final class VaultModel: ObservableObject {
 
     /// Syncs now, or waits for the sync already running.
     func sync() async {
-        guard !switching, contextReady else { return }
+        guard !changingTrash, trashPrompt == nil, !switching, contextReady else { return }
         let wanted = storageID
         if let running, syncingStorageID != wanted {
             await running.value
@@ -437,7 +451,7 @@ final class VaultModel: ObservableObject {
     /// selected. If its items cannot load, the core goes back to the vault
     /// on screen, so the picker and the list keep agreeing.
     func selectVault(_ id: String) async {
-        guard id != vaultID, editor == nil, history?.restoring != true, !switching, contextReady else { return }
+        guard !changingTrash, trashPrompt == nil, id != vaultID, editor == nil, history?.restoring != true, !switching, contextReady else { return }
         contextGeneration += 1
         switching = true
         listGeneration += 1
@@ -480,7 +494,7 @@ final class VaultModel: ObservableObject {
     /// Switches only registered storage contexts. A refused switch keeps the
     /// current list; a committed context whose reads fail never shows old data.
     func selectStorage(_ id: String) async {
-        guard id != storageID, editor == nil, history?.restoring != true, !switching else { return }
+        guard !changingTrash, trashPrompt == nil, id != storageID, editor == nil, history?.restoring != true, !switching else { return }
         guard let target = storages.first(where: { $0.id == id }) else { return }
         contextGeneration += 1
         switching = true
@@ -537,14 +551,51 @@ final class VaultModel: ObservableObject {
     }
 
     func select(_ id: String?) {
-        guard history?.restoring != true, !switching || id == nil, contextReady || id == nil, id != selectedItemID else { return }
-        show(id)
+        selectItems(id.map { [$0] } ?? [])
+    }
+
+    func selectItems(_ ids: Set<String>, toggling: Bool = false) {
+        guard history?.restoring != true, ids.isEmpty || (!switching && contextReady),
+              ids != itemSelection.ids || selectingAll else { return }
+        let snapshot = toggling ? itemSelection.togglingLoaded(visibleItems, to: ids)
+            : ItemSelection(visibleItems.filter { ids.contains($0.id) })
+        display(snapshot)
+    }
+
+    func selectAllResults() async {
+        guard !switching, contextReady, !selectingAll, !searching, appliedFilter == wantedFilter,
+              editor == nil, history == nil, !changingTrash, trashPrompt == nil else { return }
+        let visible = ItemSelection(visibleItems)
+        guard let cursor = nextCursor else { display(visible); return }
+        selectingAll = true
+        let token = selection
+        let generation = listGeneration
+        let request = listRequest(appliedFilter)
+        let filter = ItemFilterFfi(categoryId: categoryID, folder: folder, query: "")
+        let core = core
+        let result = await BlockingCore.run {
+            Result { try visible.includingRemaining(core, request: request, filter: filter, after: cursor) }
+        }
+        guard token == selection, selectingAll else { return }
+        selectingAll = false
+        guard generation == listGeneration else { return }
+        switch result {
+        case .success(let snapshot): display(snapshot)
+        case .failure(let failure):
+            display(ItemSelection())
+            error = strings.message(for: failure)
+        }
+    }
+
+    private func filterChanged() {
+        if itemSelection.multiple || selectingAll { select(nil) }
+        refreshVisible()
     }
 
     /// A new item of `typeID`, or of the type zann-ui-core picks for the
     /// selected category.
     func startCreating(typeID: String? = nil) {
-        guard history == nil, editor == nil, !switching, contextReady, vaultID != nil else { return }
+        guard !changingTrash, trashPrompt == nil, history == nil, editor == nil, !switching, contextReady, vaultID != nil else { return }
         let type = typeID ?? createTypeForCategory(categoryId: categoryID)
         open { try ItemEditorModel.create(typeID: type) }
     }
@@ -591,6 +642,55 @@ final class VaultModel: ObservableObject {
         guard let editor, let item = await editor.save(with: core) else { return }
         self.editor = nil
         await didWriteItem(item.id)
+    }
+
+    func requestTrash(_ request: TrashRequest) async {
+        guard canChangeTrash, let storageID, let vaultID,
+              let vault = vaults.first(where: { $0.id == vaultID }) else { return }
+        let generation = contextGeneration
+        let core = core
+        changingTrash = true
+        defer { changingTrash = false }
+        let result = await BlockingCore.run {
+            Result { try request.prepare(core, storage: storageID, vault: vault) }
+        }
+        guard generation == contextGeneration else { return }
+        switch result {
+        case .success(let prompt):
+            if prompt.needsConfirmation { trashPrompt = prompt }
+            else { await applyTrash(prompt) }
+        case .failure(let failure):
+            trashPrompt = .failure(failure, storage: storageID, vault: vault)
+        }
+    }
+
+    func confirmTrash(_ prompt: TrashPrompt) async {
+        guard !changingTrash, prompt.storage == storageID, prompt.vault.id == vaultID,
+              !switching, contextReady, !syncing, editor == nil, history == nil else { return }
+        trashPrompt = nil
+        changingTrash = true
+        defer { changingTrash = false }
+        await applyTrash(prompt)
+    }
+
+    private func applyTrash(_ prompt: TrashPrompt) async {
+        guard let action = prompt.action else { return }
+        let generation = contextGeneration
+        let core = core
+        let result = await BlockingCore.run {
+            Result { try core.changeTrash(storage: prompt.storage, vault: prompt.vault.id, action: action) }
+        }
+        guard generation == contextGeneration else { return }
+        switch result {
+        case .success:
+            schedule.localChange()
+            if prompt.targets(itemSelection.ids) { show(nil) }
+            await refreshLocalContents()
+            await refreshSyncState()
+        case .failure(let failure):
+            await refreshLocalContents()
+            trashPrompt = .failure(failure, storage: prompt.storage, vault: prompt.vault)
+        }
     }
 
     private func didWriteItem(_ id: String) async {
@@ -645,11 +745,16 @@ final class VaultModel: ObservableObject {
     /// Loads `id` into the detail pane even when it is already selected, so a
     /// save shows the stored version.
     private func show(_ id: String?) {
+        display(ItemSelection(visibleItems.filter { $0.id == id }))
+    }
+
+    private func display(_ snapshot: ItemSelection) {
         discardHistory()
-        selectedItemID = id
+        selectingAll = false
+        itemSelection = snapshot
         error = nil
         selection += 1
-        if let id {
+        if let id = snapshot.singleID {
             loadDetail(id)
         } else {
             detailLoader.cancel()
@@ -725,7 +830,7 @@ final class VaultModel: ObservableObject {
         counts = page.counts
         totalCount = page.totalCount
         categories = scope.map { categoryViews(counts: counts, scope: $0) } ?? []
-        if appliedFilter == .all { folders = buildFolderTree(items: items) }
+        if appliedFilter == .all { folders = buildFolderTree(items: listMetadata) }
         refreshVisible()
     }
 
@@ -758,6 +863,7 @@ final class VaultModel: ObservableObject {
     /// A query the loaded items do not answer goes to the core after a pause;
     /// one they do drops any search still waiting.
     private func queryChanged() {
+        if itemSelection.multiple || selectingAll { select(nil) }
         guard !switching, contextReady else { return }
         if wantedFilter == appliedFilter {
             search?.cancel()
@@ -832,14 +938,28 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// Filtering and folder projection only need metadata. Avoid serializing the
+    /// loaded pages of pixels back across UniFFI on every search keystroke.
+    private var listMetadata: [ItemSummary] { VaultContextLoader.metadata(items) }
+
     private func refreshVisible() {
         // The core's matches already answer the applied query; a newer one
         // narrows them until the core answers it.
         let narrowing = wantedFilter.text == appliedFilter.text ? "" : query
         let filter = ItemFilterFfi(categoryId: categoryID, folder: folder, query: narrowing)
-        visibleItems = updatedRange != appliedFilter.updated ? [] : filterItems(items: items, filter: filter).map { items[Int($0)] }
-        if let selectedItemID, !visibleItems.contains(where: { $0.id == selectedItemID }) {
-            select(nil)
+        let previous = visibleItems
+        visibleItems = updatedRange != appliedFilter.updated ? [] : filterItems(items: listMetadata, filter: filter).map { items[Int($0)] }
+        if itemSelection.multiple {
+            let before = Set(previous.map(\.id))
+            let current = Dictionary(visibleItems.map { ($0.id, $0.revision) }, uniquingKeysWith: { first, _ in first })
+            if itemSelection.targets.contains(where: {
+                if let revision = current[$0.id] { return revision != $0.revision }
+                return nextCursor == nil || before.contains($0.id)
+            }) { select(nil) }
+        } else if selectedItemID != nil {
+            if let row = selectedRow {
+                itemSelection = ItemSelection([row])
+            } else { select(nil) }
         }
         // A category or folder whose items sit further down the vault fills
         // the list without waiting for a scroll.

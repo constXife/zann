@@ -2,6 +2,12 @@
 use super::*;
 
 impl LocalVaultService for LocalVault {
+    fn trash_targets(&self, storage: String, vault: String) -> LocalResult<Vec<TrashTarget>> {
+        self.prepare_empty_trash(storage, vault)
+    }
+    fn change_trash(&self, storage: String, vault: String, action: TrashAction) -> LocalResult<()> {
+        self.apply_trash(storage, vault, action)
+    }
     fn passkey_query(
         &self,
         request: PasskeyRequest,

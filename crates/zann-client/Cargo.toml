@@ -6,6 +6,8 @@ publish = false
 license = "MIT"
 
 [dependencies]
+html5gum = { version = "0.9.2", default-features = false, optional = true }
+image = { version = "0.25.10", default-features = false, features = ["png", "ico", "webp", "jpeg", "gif"], optional = true }
 hex = { version = "0.4", optional = true }
 base64 = { version = "0.22", optional = true }
 chrono = { version = "0.4", features = ["serde"], optional = true }
@@ -43,6 +45,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 
 [features]
 default = ["remote"]
+website-icons = ["app", "dep:html5gum", "dep:image", "tokio/net"]
 native-messaging = ["dep:zeroize"]
 browser-ipc = ["dep:base64", "dep:sha2", "dep:hex", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:zeroize", "dep:zann-autofill", "dep:zann-crypto", "zann-crypto/ipc-transport", "zann-crypto/ipc-pairing", "dep:zann-core"]
 app = ["sync", "delivery", "browser-ipc", "passkey-exchange"]

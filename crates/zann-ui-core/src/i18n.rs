@@ -96,24 +96,18 @@ impl Catalogue {
         zann_core::vault_search::VaultQuery::new(text, labels)
     }
 
-    pub fn search_caption(&self, reason: &zann_core::vault_search::SearchMatch) -> String {
+    /// Only matches outside the list metadata need a hint in place of the item caption.
+    pub fn search_caption(&self, reason: &zann_core::vault_search::SearchMatch) -> Option<String> {
         use zann_core::vault_search::SearchMatch;
         match reason {
-            SearchMatch::Metadata => self.get("items.matchMetadata").to_owned(),
-            SearchMatch::Note => self.get("items.matchNote").to_owned(),
-            SearchMatch::Fields(keys) => {
-                let labels: Vec<_> = keys.iter().map(|key| self.field_label(key)).collect();
-                match labels.as_slice() {
-                    [prefix @ .., last] if !prefix.is_empty() => {
-                        let first = prefix.join(", ");
-                        let joined = format!("{first} {} {last}", self.get("items.fieldListAnd"));
-                        self.get("items.matchFields").replace("{fields}", &joined)
-                    }
-                    _ => self
-                        .get("items.matchField")
-                        .replace("{fields}", &labels.join("")),
-                }
-            }
+            SearchMatch::Metadata => None,
+            SearchMatch::Note => Some(self.get("items.matchNote").to_owned()),
+            SearchMatch::Fields(keys) => Some(
+                keys.iter()
+                    .map(|key| self.field_label(key))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ),
         }
     }
 

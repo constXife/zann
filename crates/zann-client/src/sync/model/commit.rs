@@ -195,19 +195,25 @@ impl fmt::Debug for HistoryProjection {
 
 /// One item update and its exact pre-call local proof.
 pub struct PullCommitChange {
+    purge: bool,
     pub(super) expected: ItemState,
     pub(super) item: ItemProjection,
     pub(super) history: Vec<HistoryProjection>,
 }
 
 impl PullCommitChange {
+    pub fn is_purge(&self) -> bool {
+        self.purge
+    }
     #[must_use]
     pub(crate) fn validated(
         expected: ItemState,
         item: ItemProjection,
         history: Vec<HistoryProjection>,
+        purge: bool,
     ) -> Self {
         Self {
+            purge,
             expected,
             item,
             history,

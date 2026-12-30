@@ -82,7 +82,8 @@ struct ItemDetailContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 14) {
-                    ItemIcon(typeID: detail.typeId, size: 52, faviconRgba: faviconRgba,
+                    ItemIcon(typeID: detail.typeId, size: 52, customIconRgba: detail.customIconRgba,
+                             faviconRgba: faviconRgba,
                              cardNetwork: cardNetwork)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(detail.title).font(.title2.bold()).textSelection(.enabled)

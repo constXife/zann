@@ -32,6 +32,7 @@ pub struct Page {
 
 #[derive(Debug, Clone)]
 pub struct ItemSummary {
+    pub revision: String,
     pub id: String,
     pub title: String,
     pub path: String,
@@ -39,6 +40,7 @@ pub struct ItemSummary {
     /// Who or where the item is for; see `zann_core::item_subtitle`.
     pub subtitle: Option<ItemSubtitle>,
     pub search_match: Option<SearchMatch>,
+    pub custom_icon: Option<zann_core::ItemIcon>,
     pub favicon_rgba: Option<Vec<u8>>,
     pub card_network: Option<zann_core::CardNetwork>,
     pub deleted: bool,
@@ -311,4 +313,16 @@ impl From<SyncOutcome> for LocalSyncOutcome {
             changes_committed: u32::try_from(outcome.changes_committed()).unwrap_or(u32::MAX),
         }
     }
+}
+
+/// Identifies the exact row shown when a trash action was requested.
+pub struct TrashTarget {
+    pub id: String,
+    pub revision: String,
+}
+
+pub enum TrashAction {
+    Move(Vec<TrashTarget>),
+    Restore(Vec<TrashTarget>),
+    Purge(Vec<TrashTarget>),
 }

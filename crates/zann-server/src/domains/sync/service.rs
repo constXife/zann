@@ -43,6 +43,7 @@ const SYNC_VAULT_KEY_MAX_BYTES: i64 = 64 * 1_024;
 const SYNC_VAULT_TAGS_MAX_BYTES: i64 = 64 * 1_024;
 
 struct SyncPageRow {
+    purged: bool,
     metadata: zann_core::ItemMetadata,
     seq: i64,
     op: i32,
@@ -66,6 +67,7 @@ impl FromRow<'_, PgRow> for SyncPageRow {
                     .map(|j| j.0),
                 favorite: row.try_get("favorite")?,
             },
+            purged: row.try_get("purged")?,
             seq: row.try_get("seq")?,
             op: i32::from(row.try_get::<i16, _>("op")?),
             item_id: row.try_get("item_id")?,
@@ -237,6 +239,7 @@ async fn fetch_sync_page(
         SELECT
             page.seq AS "seq",
             page.op AS "op",
+            (page.op = 3 AND octet_length(item.payload_enc) = 0) AS purged,
             page.item_id AS "item_id",
             CASE WHEN page.within_bounds THEN item.path END AS "path",
             CASE WHEN page.within_bounds THEN item.name END AS "name",
@@ -577,6 +580,7 @@ pub(crate) async fn sync_pull(
         let operation = match op {
             ChangeOp::Create => ChangeType::Create,
             ChangeOp::Update => ChangeType::Update,
+            ChangeOp::Delete if row.purged => ChangeType::Purge,
             ChangeOp::Delete => ChangeType::Delete,
         };
         changes.push(SyncPullChange {
@@ -733,6 +737,7 @@ pub(crate) async fn sync_shared_pull(
         let operation = match op {
             ChangeOp::Create => ChangeType::Create,
             ChangeOp::Update => ChangeType::Update,
+            ChangeOp::Delete if row.purged => ChangeType::Purge,
             ChangeOp::Delete => ChangeType::Delete,
         };
         changes.push(SyncSharedPullChange {
@@ -961,7 +966,7 @@ pub(crate) async fn sync_shared_push(
 
     let mut payload_changes = Vec::with_capacity(changes.len());
     for change in changes {
-        if change.operation == ChangeType::Delete {
+        if matches!(change.operation, ChangeType::Delete | ChangeType::Purge) {
             payload_changes.push(SyncPushChange {
                 metadata: change.metadata,
                 item_id: change.item_id,
@@ -1025,9 +1030,14 @@ fn validate_push_base_sequences(
             (ChangeType::Create, Some(_)) => {
                 return Err(SyncError::BadRequest("unexpected_base_seq"));
             }
-            (ChangeType::Update | ChangeType::Restore | ChangeType::Delete, Some(seq))
-                if seq > 0 => {}
-            (ChangeType::Update | ChangeType::Restore | ChangeType::Delete, _) => {
+            (
+                ChangeType::Update | ChangeType::Restore | ChangeType::Delete | ChangeType::Purge,
+                Some(seq),
+            ) if seq > 0 => {}
+            (
+                ChangeType::Update | ChangeType::Restore | ChangeType::Delete | ChangeType::Purge,
+                _,
+            ) => {
                 return Err(SyncError::BadRequest("base_seq_required"));
             }
         }

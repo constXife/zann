@@ -9,6 +9,7 @@ pub struct ItemDetailViewFfi {
     pub title: String,
     pub path: String,
     pub type_id: String,
+    pub custom_icon_rgba: Option<Vec<u8>>,
     pub fields: Vec<ItemDetailFieldFfi>,
 }
 
@@ -32,10 +33,8 @@ impl CoreFacade {
         if cancellation.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
-        let fields = zann_ui_core::item_detail::project_payload_fields(item.payload)
-            .into_iter()
-            .map(Into::into)
-            .collect();
+        let presentation = zann_ui_core::item_detail::project_payload(item.payload);
+        let fields = presentation.fields.into_iter().map(Into::into).collect();
         if cancellation.is_cancelled() {
             return Err(CoreError::Cancelled);
         }
@@ -47,6 +46,7 @@ impl CoreFacade {
             title: item.name,
             path: item.path,
             type_id: item.type_id,
+            custom_icon_rgba: presentation.custom_icon.map(|icon| icon.into_rgba()),
             fields,
         })
     }

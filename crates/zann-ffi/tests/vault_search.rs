@@ -45,32 +45,34 @@ fn offline_search_returns_scoped_pages_of_evidence_without_persisting_payload_te
     );
     create(
         "Partial",
-        serde_json::json!({"PIN":{"kind":"text","value":"PUK"}}),
+        serde_json::json!({
+            "PIN": {"kind":"text","value":"PUK"},
+            "username": {"kind":"text","value":"masked-user","meta":{"masked":true}}
+        }),
     );
     let note = create(
         "Letter",
         serde_json::json!({"memo":{"kind":"note","value":"Reset the PIN with the PUK."}}),
     );
+    assert_eq!(
+        search("Carrier", None).unwrap().items[0].caption.as_deref(),
+        Some("private-username")
+    );
+    assert!(search("Partial", None).unwrap().items[0].caption.is_none());
     let first = search("  pIn  PUK  ", None).unwrap();
     assert_eq!((first.total_count, first.counts.all), (2, 2));
     assert_eq!(first.items[0].id, note.id);
-    assert_eq!(
-        first.items[0].caption.as_deref(),
-        Some("Совпадение в заметке")
-    );
+    assert_eq!(first.items[0].caption.as_deref(), Some("В заметке"));
     let next = search("pin puk", Some(first.next_cursor.unwrap())).unwrap();
     assert_eq!(next.items[0].id, card.id);
-    assert_eq!(
-        next.items[0].caption.as_deref(),
-        Some("Найдены поля PIN и PUK")
-    );
+    assert_eq!(next.items[0].caption.as_deref(), Some("PIN · PUK"));
     assert!(next.next_cursor.is_none());
     assert_eq!(next.total_count, 2);
     assert_eq!(
         search("PIN sealed-note", None).unwrap().items[0]
             .caption
             .as_deref(),
-        Some("Совпадение в заметке")
+        Some("В заметке")
     );
     assert_eq!(search("Carrier PUK", None).unwrap().items[0].id, card.id);
     let localized = catalogue.field_label("username".into());
@@ -78,7 +80,7 @@ fn offline_search_returns_scoped_pages_of_evidence_without_persisting_payload_te
         search(&localized, None).unwrap().items[0]
             .caption
             .as_deref(),
-        Some(format!("Найдено поле {localized}").as_str())
+        Some(localized.as_str())
     );
     for value in [
         "451028",
@@ -94,7 +96,7 @@ fn offline_search_returns_scoped_pages_of_evidence_without_persisting_payload_te
         search("secretlabel", None).unwrap().items[0]
             .caption
             .as_deref(),
-        Some("Найдено поле SecretLabelSentinel")
+        Some("SecretLabelSentinel")
     );
 
     let other = core

@@ -262,7 +262,7 @@ impl<'a> PendingChangeRepo<'a> {
                 AND CASE WHEN typeof(item_id) IN ('blob', 'text')
                     THEN octet_length(item_id) IN (16, 36) ELSE 0 END
                 AND CASE WHEN typeof(operation) = 'integer'
-                    THEN operation IN (1, 2, 3, 4) ELSE 0 END
+                    THEN operation IN (1, 2, 3, 4, 5) ELSE 0 END
                 AND (metadata IS NULL OR (typeof(metadata) = 'text' AND octet_length(metadata) <= 65536))
                 AND (payload_enc IS NULL OR CASE WHEN typeof(payload_enc) = 'blob'
                     THEN length(payload_enc) <= ?3 ELSE 0 END)
@@ -412,7 +412,7 @@ impl<'a> PendingChangeRepo<'a> {
                 AND CASE WHEN typeof(item_id) IN ('blob', 'text')
                     THEN octet_length(item_id) IN (16, 36) ELSE 0 END
                 AND CASE WHEN typeof(operation) = 'integer'
-                    THEN operation IN (1, 2, 3, 4) ELSE 0 END
+                    THEN operation IN (1, 2, 3, 4, 5) ELSE 0 END
                 AND (metadata IS NULL OR (typeof(metadata) = 'text' AND octet_length(metadata) <= 65536))
                 AND (payload_enc IS NULL OR CASE WHEN typeof(payload_enc) = 'blob'
                     THEN length(payload_enc) <= ?3 ELSE 0 END)
@@ -519,6 +519,14 @@ impl<'a> PendingChangeRepo<'a> {
         storage_id: Uuid,
         item_id: Uuid,
     ) -> Result<Vec<LocalPendingChange>, sqlx_core::Error> {
+        Self::list_by_item_in(self.pool, storage_id, item_id).await
+    }
+
+    pub(crate) async fn list_by_item_in<'e>(
+        executor: impl sqlx_core::executor::Executor<'e, Database = crate::Sqlite>,
+        storage_id: Uuid,
+        item_id: Uuid,
+    ) -> Result<Vec<LocalPendingChange>, sqlx_core::Error> {
         query_as!(
             LocalPendingChange,
             r#"
@@ -542,7 +550,7 @@ impl<'a> PendingChangeRepo<'a> {
             storage_id,
             item_id
         )
-        .fetch_all(self.pool)
+        .fetch_all(executor)
         .await
     }
 

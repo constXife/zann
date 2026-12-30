@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ZannCoreKit
 
@@ -53,7 +54,18 @@ struct ItemList: View {
         .navigationTitle(categoryTitle)
         .navigationSubtitle(searchSubtitle)
         .searchable(text: $vault.query, prompt: strings("items.searchPlaceholder"))
-        .background(SearchResultNavigation {
+        .background(SearchResultNavigation(listFocused: listFocused, selectAll: {
+            Task { await vault.selectAllResults() }
+        }, moveToTrash: {
+            let snapshot = vault.itemSelection
+            guard vault.canChangeTrash, !snapshot.ids.isEmpty, !snapshot.deleted else { return false }
+            Task { await vault.requestTrash(.move(snapshot)) }
+            return true
+        }, clear: {
+            guard !vault.itemSelection.ids.isEmpty || vault.selectingAll else { return false }
+            vault.select(nil)
+            return true
+        }) {
             guard !vault.searching, let first = vault.visibleItems.first else { return false }
             vault.select(first.id)
             listFocused = true
@@ -72,7 +84,7 @@ struct ItemList: View {
     private var items: some View {
         List(vault.visibleItems, id: \.id, selection: selection) { item in
             HStack(spacing: 10) {
-                ItemIcon(typeID: item.typeId, faviconRgba: item.faviconRgba,
+                ItemIcon(typeID: item.typeId, customIconRgba: item.customIconRgba, faviconRgba: item.faviconRgba,
                          loginTitle: item.title, cardNetwork: item.cardNetwork)
                     .accessibilityHidden(true)
                 // The title names the item; the caption says who or where it
@@ -90,6 +102,11 @@ struct ItemList: View {
                 }
             }
             .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .contextMenu {
+                TrashActions(vault: vault, selection: vault.itemSelection.ids.contains(item.id)
+                             ? vault.itemSelection : ItemSelection([item]), strings: strings)
+            }
             .tag(item.id)
             // Rows near the end load the next page, so scrolling reaches
             // every item.
@@ -114,7 +131,11 @@ struct ItemList: View {
         }
     }
 
-    private var selection: Binding<String?> {
-        Binding(get: { vault.selectedItemID }, set: { vault.select($0) })
+    private var selection: Binding<Set<String>> {
+        Binding(get: {
+            vault.itemSelection.ids.intersection(vault.visibleItems.map(\.id))
+        }, set: { ids in
+            vault.selectItems(ids, toggling: NSEvent.modifierFlags.contains(.command))
+        })
     }
 }

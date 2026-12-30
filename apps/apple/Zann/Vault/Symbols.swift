@@ -63,24 +63,31 @@ enum Symbols {
 struct ItemIcon: View {
     let typeID: String
     var size: CGFloat = 28
+    var customIconRgba: Data?
     var faviconRgba: Data?
     var loginTitle: String?
     var cardNetwork: CardNetworkFfi?
 
-    private var favicon: CGImage? {
-        guard let faviconRgba, faviconRgba.count == 16 * 16 * 4,
-              let provider = CGDataProvider(data: faviconRgba as CFData) else { return nil }
-        return CGImage(width: 16, height: 16, bitsPerComponent: 8, bitsPerPixel: 32,
-                       bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+    private func raster(_ pixels: Data?, side: Int) -> CGImage? {
+        guard let pixels, pixels.count == side * side * 4,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: side * 4, space: space,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     var body: some View {
-        if let cardNetwork {
+        if let custom = raster(customIconRgba, side: ItemIconImage.side) {
+            Image(decorative: custom, scale: 1)
+                .resizable().interpolation(.high)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+        } else if let cardNetwork {
             CardNetworkMark(network: cardNetwork, width: size)
                 .frame(width: size, height: size)
-        } else if let favicon {
+        } else if let favicon = raster(faviconRgba, side: 16) {
             Image(decorative: favicon, scale: 1)
                 .resizable().scaledToFit().padding(size * 0.12)
                 .frame(width: size, height: size)

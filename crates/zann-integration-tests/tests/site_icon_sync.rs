@@ -1,5 +1,4 @@
 //! Browser cache upgrade, real authenticated sync, and shared-vault isolation.
-use super::account_replicas::{add_account, client};
 use super::*;
 use zann_client::app::local::{ItemsFilter, Page};
 use zann_client::browser_ipc::BrowserContext;
@@ -115,27 +114,6 @@ async fn migrated_icons_reach_the_same_accounts_devices_only() {
     .await
     .unwrap();
     server.abort();
-}
-
-fn enroll(
-    runtime: &tokio::runtime::Runtime,
-    root: &Path,
-    endpoint: &str,
-    email: &str,
-) -> Arc<LocalVault> {
-    let credentials = Arc::new(Credentials::default());
-    let core = open_with_credentials(root, credentials.clone());
-    core.initialize_master_password("test device unlock password".into())
-        .unwrap();
-    add_account(
-        runtime,
-        &client(root, credentials),
-        &core,
-        endpoint,
-        email,
-        "test account encryption password",
-    );
-    core
 }
 
 fn capture(core: &LocalVault, white: bool) {

@@ -7,6 +7,8 @@ use super::*;
 pub type LocalSyncObserver = dyn Fn(crate::app::SyncProgress) + Send + Sync;
 
 pub trait LocalVaultService: Send + Sync {
+    fn trash_targets(&self, storage: String, vault: String) -> LocalResult<Vec<TrashTarget>>;
+    fn change_trash(&self, storage: String, vault: String, action: TrashAction) -> LocalResult<()>;
     fn passkey_query(
         &self,
         request: PasskeyRequest,

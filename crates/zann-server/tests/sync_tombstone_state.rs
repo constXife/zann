@@ -473,3 +473,58 @@ async fn concurrent_deletes_with_one_base_have_one_winner() {
         SyncStatus::Tombstone.as_i32()
     );
 }
+
+#[tokio::test]
+#[cfg_attr(not(feature = "postgres-tests"), ignore = "requires TEST_DATABASE_URL")]
+async fn purge_propagates_a_terminal_generation_without_secrets() {
+    let app = TestApp::new_with_smk().await;
+    let email = "trash-projection@example.test";
+    let registration = app.register(email, "password").await;
+    let token = registration["access_token"].as_str().unwrap();
+    let vault = app.personal_vault_id(email).await;
+    app.update_vault_key(token, vault, vec![1, 2, 3]).await;
+    let id = Uuid::now_v7();
+    let base = create_item(&app, token, vault, id, "trash-target", 1).await;
+    let push = |op: ChangeType, seq: i64| {
+        app.send_json(
+            Method::POST,
+            "/v1/sync/push",
+            Some(token),
+            json!({"vault_id":vault,"changes":[{"item_id":id,"tags":null,"favorite":false,
+            "operation":op.as_i32(),"base_seq":seq}]}),
+        )
+    };
+    let pull = || {
+        app.send_json(
+            Method::POST,
+            "/v1/sync/pull",
+            Some(token),
+            json!({"vault_id":vault,"cursor":null,"limit":100}),
+        )
+    };
+    let (status, delete) = push(ChangeType::Delete, base).await;
+    assert_eq!(status, StatusCode::OK);
+    let deleted = applied_seq(&delete);
+    let (_, trash) = pull().await;
+    assert_eq!(
+        trash["changes"][0]["history"][0]["change_type"],
+        ChangeType::DELETE
+    );
+    let (_, stale) = push(ChangeType::Purge, base).await;
+    assert_eq!(stale["conflicts"][0]["reason"], "concurrent_modification");
+    let (status, reply) = push(ChangeType::Purge, deleted).await;
+    assert_eq!(status, StatusCode::OK);
+    let seq = applied_seq(&reply);
+    let item = item_snapshot(&app.pool, vault, id).await;
+    assert!(item.payload_enc.is_empty());
+    assert_eq!(item.history_count, 0);
+    let (status, page) = pull().await;
+    assert_eq!(status, StatusCode::OK);
+    let row = &page["changes"][0];
+    assert_eq!(row["operation"], ChangeType::PURGE);
+    assert_eq!(row["path"], id.to_string());
+    assert!(row["payload_enc"].is_null());
+    assert!(row.get("history").is_none());
+    let (_, restore) = push(ChangeType::Restore, seq).await;
+    assert_eq!(restore["conflicts"][0]["reason"], "item_purged");
+}

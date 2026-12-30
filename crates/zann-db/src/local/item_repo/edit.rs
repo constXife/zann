@@ -15,6 +15,19 @@ impl LocalItemRepo<'_> {
         history: Option<&LocalItemHistory>,
         pending: Option<&LocalPendingChange>,
     ) -> Result<bool, sqlx_core::Error> {
+        let mut tx = self.pool.begin().await?;
+        let changed = Self::commit_edit_in(&mut tx, expected, next, history, pending).await?;
+        tx.commit().await?;
+        Ok(changed)
+    }
+
+    pub(crate) async fn commit_edit_in(
+        tx: &mut sqlx_sqlite::SqliteConnection,
+        expected: &LocalItem,
+        next: &LocalItem,
+        history: Option<&LocalItemHistory>,
+        pending: Option<&LocalPendingChange>,
+    ) -> Result<bool, sqlx_core::Error> {
         if expected.storage_id != next.storage_id
             || expected.id != next.id
             || expected.vault_id != next.vault_id
@@ -33,7 +46,6 @@ impl LocalItemRepo<'_> {
                 "invalid local item edit scope".into(),
             ));
         }
-        let mut tx = self.pool.begin().await?;
         let affected = query!(
             "UPDATE items_cache SET path=?3,name=?4,type_id=?5,payload_enc=?6,checksum=?7,cache_key_fp=?8,version=?9,deleted_at=?10,updated_at=?11,sync_status=?12,metadata=?13
              WHERE storage_id=?1 AND id=?2 AND vault_id=?14 AND path=?15 AND name=?16 AND type_id=?17 AND payload_enc=?18 AND checksum=?19 AND cache_key_fp IS ?20 AND version=?21 AND deleted_at IS ?22 AND updated_at=?23 AND sync_status=?24 AND metadata IS ?25",
@@ -43,11 +55,10 @@ impl LocalItemRepo<'_> {
             expected.cache_key_fp.as_deref(), expected.version, expected.deleted_at, expected.updated_at, expected.sync_status.as_i32(), expected.metadata.as_ref().map(sqlx_core::types::Json)
         ).execute(&mut *tx).await?.rows_affected();
         if affected != 1 {
-            tx.rollback().await?;
             return Ok(false);
         }
         if let Some(history) = history {
-            LocalItemHistoryRepo::create_in(&mut tx, history).await?;
+            LocalItemHistoryRepo::create_in(tx, history).await?;
         }
         // The schema permits exactly one pending row per storage/item. Preserve
         // its original server base (or its not-yet-published Create) when editing.
@@ -69,11 +80,22 @@ impl LocalItemRepo<'_> {
                     merged.base_seq = None;
                 } else if base_seq.is_some() {
                     merged.base_seq = base_seq;
+                    // Only one intent exists per item. Undoing an unpublished
+                    // delete targets a still-active server revision. Editing a
+                    // pending restore must still revive a server tombstone.
+                    if operation == ChangeType::Delete.as_i32()
+                        && merged.operation == ChangeType::Restore
+                    {
+                        merged.operation = ChangeType::Update;
+                    } else if operation == ChangeType::Restore.as_i32()
+                        && merged.operation == ChangeType::Update
+                    {
+                        merged.operation = ChangeType::Restore;
+                    }
                 }
             }
-            PendingChangeRepo::create_in(&mut tx, &merged).await?;
+            PendingChangeRepo::create_in(tx, &merged).await?;
         }
-        tx.commit().await?;
         Ok(true)
     }
 }

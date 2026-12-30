@@ -49,7 +49,7 @@ pub fn history_change_label(change: zann_core::ChangeType) -> &'static str {
     match change {
         ChangeType::Create => "items.historyChangeCreate",
         ChangeType::Update => "items.historyChangeUpdate",
-        ChangeType::Delete => "items.historyChangeDelete",
+        ChangeType::Delete | ChangeType::Purge => "items.historyChangeDelete",
         ChangeType::Restore => "items.historyChangeRestore",
     }
 }
@@ -58,12 +58,23 @@ pub fn history_author<'a>(name: Option<&'a str>, email: &'a str) -> &'a str {
     name.filter(|name| !name.trim().is_empty()).unwrap_or(email)
 }
 
-/// Historical payloads carry their own type, which can differ from the live card.
-pub fn project_history_payload(
-    payload_json: &str,
-) -> Result<(String, Vec<ItemDetailField>), PayloadError> {
-    let payload = EncryptedPayload::from_bytes(payload_json.as_bytes())?;
-    Ok((payload.type_id.clone(), project_payload_fields(payload)))
+pub struct ItemPresentation {
+    pub type_id: String,
+    pub custom_icon: Option<zann_core::ItemIcon>,
+    pub fields: Vec<ItemDetailField>,
+}
+
+pub fn project_payload(payload: EncryptedPayload) -> ItemPresentation {
+    ItemPresentation {
+        type_id: payload.type_id.clone(),
+        custom_icon: zann_core::ItemIcon::from_payload(&payload),
+        fields: project_payload_fields(payload),
+    }
+}
+
+/// Historical payloads carry their own type and icon, which can differ from the live card.
+pub fn project_history_payload(payload_json: &str) -> Result<ItemPresentation, PayloadError> {
+    EncryptedPayload::from_bytes(payload_json.as_bytes()).map(project_payload)
 }
 
 /// Consumes a decrypted payload, transferring field values to presentation.

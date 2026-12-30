@@ -143,6 +143,8 @@ pub struct ItemPreview {
     #[serde(skip)]
     pub search_match: Option<crate::vault_search::SearchMatch>,
     #[serde(skip)]
+    pub custom_icon: Option<crate::ItemIcon>,
+    #[serde(skip)]
     pub favicon_rgba: Option<Vec<u8>>,
     /// The payment network a card's owner chose, from its payload.
     #[serde(skip)]
