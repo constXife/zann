@@ -9,8 +9,10 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     await popup.locator('#pair').click();
     await popup.locator('.match').first().waitFor();
     await popup.locator('#settings-toggle').click();
-    assert.equal(await popup.locator('#all-sites-toggle').textContent(), 'Turn off all-sites suggestions');
-    assert.equal(await popup.locator('#site-toggle').textContent(), 'Enable passkeys on this site');
+    assert.equal(await popup.locator('#all-sites-toggle').textContent(), 'Turn off');
+    assert.equal(await popup.locator('#all-sites-status').textContent(), 'Enabled on all HTTPS sites.');
+    assert.equal(await popup.locator('#site-toggle').textContent(), 'Enable');
+    assert.equal(await popup.locator('#site-status').textContent(), 'Enable passkeys on this site.');
     await popup.locator('#settings-toggle').click();
     await popup.evaluate(async () => {
       const { syncSites, installInTab } = await import('./sites.js');
