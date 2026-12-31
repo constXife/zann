@@ -50,6 +50,8 @@ pub enum Message {
         result: Result<PairingSettings, String>,
     },
     Tick,
+    AskRevoke(String),
+    CancelRevoke,
     Revoke(String),
 }
 
@@ -191,7 +193,16 @@ impl State {
                 }
                 self.refresh_browser(control)
             }
+            Message::AskRevoke(key) => {
+                self.browser_confirm_revoke = Some(key);
+                Outcome::None
+            }
+            Message::CancelRevoke => {
+                self.browser_confirm_revoke = None;
+                Outcome::None
+            }
             Message::Revoke(key) => {
+                self.browser_confirm_revoke = None;
                 let for_code = self.code_id();
                 Outcome::Task(cosmic::task::future(async move {
                     let result = off_thread(move || {

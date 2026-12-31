@@ -11,7 +11,7 @@ use zann_ui_core::field_format::{
 };
 use zann_ui_core::{generate_totp, project_item_fields, TotpParams, MASKED_VALUE};
 
-use crate::i18n::{field_label, seconds_label, t, t_args};
+use crate::i18n::{field_label, seconds_label, t};
 
 #[derive(Clone)]
 pub enum Message {
@@ -339,10 +339,12 @@ fn field_view(
     }
     let revealed = active && (field.revealed || held);
     let shown = field.value_for_display(active, held);
-    let value = if field.masked && revealed {
-        widget::text::monotext(shown)
+    let value: Element<'_, Message> = if field.masked && revealed {
+        widget::text::monotext(shown).into()
+    } else if !field.masked && field.website_url.is_some() {
+        brand::url_text(&shown)
     } else {
-        widget::text::body(shown)
+        widget::text::body(shown).into()
     };
     let mut rows = widget::column::with_capacity(3)
         .push(value)
@@ -356,34 +358,37 @@ fn field_view(
             FieldWarning::CardExpiryExpired.translation_key()
         )));
     }
-    let accessory: Element<'_, Message> = if field.masked {
+    let accessory: Option<Element<'_, Message>> = if field.masked {
         let shown = revealed;
-        widget::button::icon(widget::icon::from_name(if shown {
-            "image-red-eye-symbolic"
-        } else {
-            "document-properties-symbolic"
-        }))
-        .tooltip(format!(
-            "{} · {}",
-            t(if shown {
-                "items.hideValue"
+        Some(
+            widget::button::icon(widget::icon::from_name(if shown {
+                "image-red-eye-symbolic"
             } else {
-                "items.revealValue"
-            }),
-            t("items.holdReveal")
-        ))
-        .on_press_maybe((active && !held).then_some(Message::ToggleReveal(index)))
-        .into()
+                "document-properties-symbolic"
+            }))
+            .tooltip(format!(
+                "{} · {}",
+                t(if shown {
+                    "items.hideValue"
+                } else {
+                    "items.revealValue"
+                }),
+                t("items.holdReveal")
+            ))
+            .on_press_maybe((active && !held).then_some(Message::ToggleReveal(index)))
+            .into(),
+        )
     } else if field.website_url.is_some() {
-        widget::button::icon(widget::icon::from_name("web-browser-symbolic"))
-            .tooltip(t("items.openWebsite"))
-            .on_press_maybe(active.then_some(Message::OpenWebsite(index)))
-            .into()
+        Some(
+            widget::button::icon(widget::icon::from_name("web-browser-symbolic"))
+                .tooltip(t("items.openWebsite"))
+                .on_press_maybe(active.then_some(Message::OpenWebsite(index)))
+                .into(),
+        )
     } else {
-        widget::Space::new().into()
+        None
     };
     copy_row(
-        &field.label,
         labeled(&field.label, rows, wide),
         copied,
         active.then(|| Message::Copy {
@@ -418,41 +423,44 @@ fn labeled<'a>(
     }
 }
 
-/// Reserve the same trailing column for the reveal button, countdown or empty space.
+/// Align every copy icon on the trailing edge; place field-specific actions
+/// (reveal, open URL) to its left so plain rows span the full card width.
 fn copy_row<'a>(
-    label: &str,
     value: impl Into<Element<'a, Message>>,
     copied: bool,
     action: Option<Message>,
-    accessory: impl Into<Element<'a, Message>>,
+    accessory: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let content = widget::row::with_capacity(2)
-        .push(value)
-        .push(copy_icon(copied))
-        .spacing(8)
-        .align_y(Alignment::Center);
-    let copy = widget::button::custom(content)
-        .class(brand::row(copied))
-        .padding([12, 16])
-        .width(Length::Fill)
-        .on_press_maybe(action);
-    widget::row::with_capacity(2)
-        .push(widget::tooltip(
-            copy,
-            widget::text::caption(if copied {
-                t("common.copied")
-            } else {
-                t_args("items.copyField", &[("field", label)])
-            }),
-            widget::tooltip::Position::Bottom,
-        ))
-        .push(
-            widget::container(accessory)
-                .width(Length::Fixed(44.0))
-                .align_x(Alignment::Center),
-        )
-        .align_y(Alignment::Center)
-        .into()
+    if let Some(accessory) = accessory {
+        let value_button = widget::button::custom(value)
+            .class(brand::row(copied))
+            .padding([12, 8, 12, 16])
+            .width(Length::Fill)
+            .on_press_maybe(action.clone());
+        let copy_button = widget::button::custom(copy_icon(copied))
+            .class(brand::row(copied))
+            .padding([12, 16, 12, 8])
+            .on_press_maybe(action);
+        widget::row::with_capacity(3)
+            .push(value_button)
+            .push(accessory)
+            .push(copy_button)
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        let content = widget::row::with_capacity(2)
+            .push(value)
+            .push(copy_icon(copied))
+            .spacing(8)
+            .align_y(Alignment::Center);
+        widget::button::custom(content)
+            .class(brand::row(copied))
+            .padding([12, 16])
+            .width(Length::Fill)
+            .on_press_maybe(action)
+            .into()
+    }
 }
 
 fn totp_view<'a>(
@@ -483,7 +491,7 @@ fn totp_view<'a>(
     )
     .size(36.0)
     .bar_height(3.0);
-    let content = widget::row::with_capacity(2)
+    let content = widget::row::with_capacity(3)
         .push(labeled(
             label,
             widget::text::monotext(digits)
@@ -493,18 +501,18 @@ fn totp_view<'a>(
             wide,
         ))
         .push(widget::text::caption(seconds_label(code.remaining_seconds)))
+        .push(time)
         .width(Length::Fill)
         .spacing(12)
         .align_y(Alignment::Center);
     copy_row(
-        label,
         content,
         copied,
         Some(Message::Copy {
             index,
             value: code.code,
         }),
-        time,
+        None,
     )
 }
 

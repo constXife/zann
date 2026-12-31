@@ -7,7 +7,9 @@ use zann_core::secrets::{EncryptedPayload, FieldValue, PayloadError};
 pub use zann_core::ItemIcon;
 
 mod autofill;
-pub use autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY};
+pub use autofill::{
+    website_autofill_blocked_http, MatchMode, MatchRules, Website, MATCH_RULES_KEY,
+};
 
 pub struct FieldDefinition {
     pub key: String,

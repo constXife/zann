@@ -293,26 +293,31 @@ impl cosmic::Application for App {
             return None;
         };
 
-        let nav = widget::nav_bar(vault.nav_model(), |id| {
-            cosmic::Action::Cosmic(cosmic::app::Action::NavBar(id))
-        })
-        .into_container()
-        .width(Length::Fill)
-        .height(Length::Fill);
+        let spacing = cosmic::theme::spacing();
+        let nav = widget::segmented_button::vertical(vault.nav_model())
+            .on_activate(|id| cosmic::Action::Cosmic(cosmic::app::Action::NavBar(id)))
+            .button_height(40)
+            .button_padding([
+                spacing.space_s,
+                spacing.space_xxs,
+                spacing.space_s,
+                spacing.space_xxs,
+            ])
+            .button_spacing(spacing.space_xxs)
+            .spacing(0)
+            .style(cosmic::theme::SegmentedButton::NavBar)
+            .apply(widget::container)
+            .padding(spacing.space_xxs)
+            .apply(widget::scrollable)
+            .width(Length::Fill)
+            .height(Length::Fill);
         let column = widget::column::with_capacity(2)
             .push(
                 vault
                     .nav_header()
                     .map(|message| cosmic::Action::App(Message::Vault(message))),
             )
-            .push(nav)
-            .push(widget::divider::horizontal::default())
-            .push(
-                widget::button::text(t("common.settings"))
-                    .leading_icon(widget::icon::from_name("preferences-system-symbolic"))
-                    .width(Length::Fill)
-                    .on_press(cosmic::Action::App(Message::OpenSettings)),
-            );
+            .push(nav);
 
         Some(
             widget::container(column)
@@ -359,6 +364,10 @@ impl cosmic::Application for App {
                 screen: Screen::Connect { state: connect, .. },
                 ..
             } => connect.subscription().map(Message::Connect),
+            Shell::Ready {
+                screen: Screen::Master(master),
+                ..
+            } => master.subscription().map(Message::Master),
             Shell::Ready {
                 screen: Screen::Vault(vault),
                 ..
@@ -645,7 +654,9 @@ impl cosmic::Application for App {
             Shell::Ready { screen, .. } => match screen {
                 Screen::Welcome => welcome::view().map(Message::Welcome),
                 Screen::Connect { state, .. } => state.view().map(Message::Connect),
-                Screen::Master(state) => state.view().map(Message::Master),
+                Screen::Master(state) => state
+                    .view_with_keyboard(&self.keyboard_status)
+                    .map(Message::Master),
                 Screen::Accounts(state) => state.view().map(Message::Accounts),
                 Screen::Vault(state) => state.view().map(Message::Vault),
                 Screen::Settings { state, .. } => state.view().map(Message::Settings),

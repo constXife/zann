@@ -81,6 +81,7 @@ test('shipping manifest declares opt-in HTTPS access and only the chooser is web
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url)));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions.slice().sort(), ['activeTab', 'favicon', 'nativeMessaging', 'scripting', 'storage', 'webNavigation'].sort());
+  assert.deepEqual(manifest.optional_permissions, ['privacy']);
   for (const key of ['host_permissions', 'content_scripts', 'externally_connectable']) assert.equal(manifest[key], undefined);
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://localhost/*']);
   assert.deepEqual(manifest.web_accessible_resources, [{ resources: ['inline.html'], matches: ['https://*/*'], use_dynamic_url: true }]);

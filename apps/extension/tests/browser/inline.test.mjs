@@ -87,7 +87,8 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     assert.ok(await site.locator('[name=password]').inputValue());
     await site.evaluate(() => document.querySelector('[name=password]').autocomplete = 'new-password');
     await site.locator('[name=username]').click(); frame = await chooser(site); await frame.locator('.match').first().waitFor();
-    await frame.locator('#close').click();
+    await site.locator('[name=username]').press('Escape');
+    await closed(site);
     await site.locator('[name=password]').click(); frame = await chooser(site);
     await frame.locator('#generate').waitFor({ state: 'visible' });
     assert.equal(await frame.locator('.match').count(), 0, 'new-password fields do not offer saved passwords');

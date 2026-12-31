@@ -7,7 +7,9 @@ export function settings(open) {
   $('settings-toggle').setAttribute('aria-expanded', String(open));
 }
 export function connection(state, error) {
-  $('connection').textContent = { paired: 'Connected', unpaired: 'Not connected', locked: 'Locked', unavailable: 'Unavailable', revoked: 'Not connected' }[state];
+  const badge = $('connection');
+  badge.textContent = { paired: 'Connected', unpaired: 'Not connected', locked: 'Locked', unavailable: 'Unavailable', revoked: 'Not connected' }[state];
+  badge.hidden = true;
   $('pairing').hidden = state !== 'unpaired';
   $('connection-settings').hidden = state === 'unpaired';
   $('connection-issue').hidden = ['paired', 'unpaired'].includes(state);

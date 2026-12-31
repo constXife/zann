@@ -19,48 +19,57 @@ impl State {
             self.history.as_ref(),
             self.detail.as_ref(),
         ) {
-            (Some(editor), _, _) => widget::container(editor.view().map(Message::Editor))
+            (Some(editor), _, _) => widget::container(editor.view_wide(wide).map(Message::Editor))
+                .width(Length::Fill)
                 .height(Length::Fill)
+                .align_x(Alignment::Center)
                 .padding(spacing.space_s)
                 .into(),
             (None, Some(history), _) => history.preview(wide, self.held).map(Message::History),
             (None, None, Some(detail)) => {
-                let raster = self
-                    .items
-                    .iter()
-                    .find(|row| row.summary.id == detail.id)
-                    .and_then(|row| row.raster.as_ref());
-                let folder = zann_ui_core::folder_of(&detail.path)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| t("nav.noFolder"));
-                let header = widget::row::with_capacity(3)
-                    .push(widget::icon::from_name("folder-symbolic").size(16).icon())
-                    .push(
-                        widget::text::caption(folder)
-                            .class(brand::muted())
-                            .width(Length::Fill),
-                    )
+                let summary = self.items.iter().find(|row| row.summary.id == detail.id);
+                let raster = summary.and_then(|row| row.raster.as_ref());
+                let card_network = summary.and_then(|row| row.summary.card_network);
+                let mut header = widget::row::with_capacity(5)
+                    .spacing(spacing.space_xs)
+                    .align_y(Alignment::Center);
+                if let Some(folder) = zann_ui_core::folder_of(&detail.path) {
+                    header = header
+                        .push(widget::icon::from_name("folder-symbolic").size(16).icon())
+                        .push(
+                            widget::text::caption(folder.to_owned())
+                                .class(brand::muted())
+                                .width(Length::Fill),
+                        );
+                } else {
+                    header = header.push(widget::Space::new().width(Length::Fill));
+                }
+                header = header
                     .push_maybe((!self.in_trash()).then(|| {
-                        widget::button::icon(widget::icon::from_name("edit-symbolic"))
+                        widget::button::text(t("common.edit"))
+                            .leading_icon(widget::icon::from_name("edit-symbolic"))
+                            .class(brand::row(false))
                             .tooltip(format!("{} · Ctrl+E", t("common.edit")))
                             .on_press_maybe(self.can_edit().then_some(Message::OpenEdit))
                     }))
-                    .push_maybe(self.detail_ready().then(|| self.action_buttons()))
-                    .spacing(spacing.space_xs)
-                    .align_y(Alignment::Center);
+                    .push_maybe(self.card_menu())
+                    .push_maybe(
+                        (self.in_trash() && self.detail_ready()).then(|| self.action_buttons()),
+                    );
                 let display_title = zann_ui_core::item::display_item_title(&detail.title);
                 let title_widget: Element<'_, Message> = if display_title != detail.title {
-                    widget::tooltip(
-                        widget::text::title3(display_title),
-                        widget::text::body(detail.title.clone()),
-                        widget::tooltip::Position::Bottom,
-                    )
-                    .into()
+                    brand::tooltip(widget::text::title3(display_title), detail.title.clone())
                 } else {
                     widget::text::title3(display_title).into()
                 };
                 let heading = widget::row::with_capacity(2)
-                    .push(item_icon(&detail.type_id, raster, 40))
+                    .push(item_avatar(
+                        &detail.type_id,
+                        &detail.title,
+                        raster,
+                        card_network,
+                        40,
+                    ))
                     .push(
                         widget::column::with_capacity(2)
                             .push(title_widget)
@@ -97,7 +106,6 @@ impl State {
                     } else {
                         heading.into()
                     };
-                let mut footer = widget::row::with_capacity(2).align_y(Alignment::Center);
                 let feedback = if detail.copied_field().is_some() {
                     if self.clipboard_seconds == 0 {
                         t("common.copied")
@@ -112,17 +120,13 @@ impl State {
                 } else {
                     String::new()
                 };
-                footer = footer
+                let footer = widget::row::with_capacity(1)
+                    .align_y(Alignment::Center)
                     .push(
                         widget::text::caption(feedback)
                             .width(Length::Fill)
                             .class(brand::accent()),
-                    )
-                    .push_maybe((!self.in_trash()).then(|| {
-                        widget::button::text(t("items.historyOpen"))
-                            .leading_icon(widget::icon::from_name("document-open-recent-symbolic"))
-                            .on_press_maybe(self.can_edit().then_some(Message::OpenHistory))
-                    }));
+                    );
                 let body = widget::column::with_capacity(3)
                     .push(heading)
                     .push(
@@ -133,14 +137,19 @@ impl State {
                     .push(footer)
                     .spacing(spacing.space_m)
                     .width(Length::Fill);
-                widget::column::with_capacity(2)
-                    .push(header)
-                    .push(widget::scrollable(body).height(Length::Fill))
-                    .spacing(spacing.space_m)
-                    .padding(spacing.space_m)
-                    .width(Length::Fill)
-                    .max_width(crate::screens::DETAIL_CONTENT_MAX)
-                    .into()
+                widget::container(
+                    widget::column::with_capacity(2)
+                        .push(header)
+                        .push(widget::scrollable(body).height(Length::Fill))
+                        .spacing(spacing.space_m)
+                        .padding(spacing.space_m)
+                        .width(Length::Fill)
+                        .max_width(crate::screens::DETAIL_CONTENT_MAX),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Alignment::Center)
+                .into()
             }
             (None, None, None) => {
                 let mut placeholder = widget::column::with_capacity(2).spacing(spacing.space_s);
@@ -164,7 +173,11 @@ impl State {
                         placeholder = placeholder.push(widget::text::body(t("common.loading")));
                     }
                 } else {
-                    placeholder = placeholder.push(widget::text::body(t("items.detailsHint")));
+                    placeholder = placeholder
+                        .align_x(Alignment::Center)
+                        .spacing(spacing.space_m)
+                        .push(brand::mark(44))
+                        .push(widget::text::body(t("items.detailsHint")).class(brand::muted()));
                 }
                 crate::screens::centered(placeholder)
             }

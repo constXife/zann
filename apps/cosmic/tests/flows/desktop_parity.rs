@@ -147,3 +147,98 @@ fn a_connected_unlock_completion_hands_sync_to_the_workspace() {
         _ => panic!("the unlock completion must hand synchronization to the workspace"),
     }
 }
+
+#[test]
+fn switching_from_security_key_to_password_cancels_late_completions_and_keeps_states_separate() {
+    let (_dir, session) = vault_with_items();
+    let page = local::items(&session.facade(), None, None).unwrap();
+    let remembered = zann_client::app::local::RememberedUnlock {
+        armed: true,
+        source: "hardware_key".into(),
+        hardware_keys: Vec::new(),
+        hardware_supported: true,
+    };
+
+    let mut state = master::State::new(master::Mode::Unlock, None).at_startup();
+    assert!(matches!(
+        state.update(master::Message::Remembered(remembered.clone()), &session),
+        master::Outcome::Task(_)
+    ));
+    assert!(state.is_waiting_key());
+    assert!(state.platform_prompt_pending());
+    let key_op = state.current_operation().unwrap();
+    let _ = state.view();
+
+    // Switching to password cancels the hardware-key wait and focuses password entry.
+    assert!(matches!(
+        state.update(master::Message::SwitchToPassword, &session),
+        master::Outcome::Task(_)
+    ));
+    assert!(!state.is_waiting_key());
+    assert!(!state.platform_prompt_pending());
+    assert!(state.current_operation().is_none());
+
+    // A late completion from the cancelled hardware-key operation must never open the vault.
+    assert!(matches!(
+        state.update(
+            master::Message::Opened(key_op, Ok(master::OpenResult::Vault { page: page.clone() })),
+            &session,
+        ),
+        master::Outcome::None
+    ));
+
+    // Submitting a password enters CheckingPassword without claiming a hardware-key prompt.
+    state.update(
+        master::Message::PasswordInput("demo-password".into()),
+        &session,
+    );
+    assert!(matches!(
+        state.update(master::Message::Submit, &session),
+        master::Outcome::Task(_)
+    ));
+    assert!(state.is_checking_password());
+    assert!(!state.is_waiting_key());
+    assert!(!state.platform_prompt_pending());
+    let pw_op = state.current_operation().unwrap();
+    assert_ne!(pw_op, key_op);
+    let _ = state.view();
+
+    // Failure of password check returns to Password mode; hardware key failure enters KeyFailed.
+    state.update(
+        master::Message::Opened(pw_op, Err("invalid password".into())),
+        &session,
+    );
+    assert!(!state.is_checking_password());
+    assert!(!state.is_key_failed());
+
+    assert!(matches!(
+        state.update(master::Message::UseRemembered, &session),
+        master::Outcome::Task(_)
+    ));
+    let retry_op = state.current_operation().unwrap();
+    state.update(
+        master::Message::Opened(retry_op, Err("timed out".into())),
+        &session,
+    );
+    assert!(state.is_key_failed());
+    let _ = state.view();
+
+    // Recovery stays accessible even while waiting on a hardware key and cancels it cleanly.
+    assert!(matches!(
+        state.update(master::Message::UseRemembered, &session),
+        master::Outcome::Task(_)
+    ));
+    let waiting_op = state.current_operation().unwrap();
+    assert!(matches!(
+        state.update(master::Message::Recovery, &session),
+        master::Outcome::Recovery
+    ));
+    assert!(!state.is_waiting_key());
+    assert!(matches!(
+        state.update(
+            master::Message::Opened(waiting_op, Ok(master::OpenResult::Vault { page })),
+            &session,
+        ),
+        master::Outcome::None
+    ));
+}

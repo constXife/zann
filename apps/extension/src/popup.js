@@ -150,7 +150,7 @@ async function pair() {
 }
 click('pair', pair);
 $('pairing-code').addEventListener('keydown', event => { if (event.isTrusted && event.key === 'Enter') { event.preventDefault(); void action(pair); } });
-click('reconnect', connect); click('retry-connection', connect); click('retry-page', refresh); click('refresh', refresh);
+click('retry-connection', connect); click('retry-page', refresh); click('refresh', refresh);
 async function forget() {
   $('account-request').hidden = true;
   close(); identity = await forgetIdentity(chrome, identity, create_identity, navigator.locks);

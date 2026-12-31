@@ -338,6 +338,42 @@ fn luhn_valid(digits: &str) -> bool {
     sum.is_multiple_of(10)
 }
 
+/// Visual segments of an HTTP(S) URL so clients can emphasize the host
+/// (and non-standard port) while muting the scheme and trailing path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UrlParts<'a> {
+    pub scheme: &'a str,
+    pub is_http: bool,
+    pub host_and_port: &'a str,
+    pub tail: &'a str,
+}
+
+pub fn split_url_parts(url: &str) -> Option<UrlParts<'_>> {
+    let trimmed = url.trim();
+    let (scheme, rest, is_http) = if let Some(rest) = trimmed.strip_prefix("https://") {
+        (&trimmed[..8], rest, false)
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        (&trimmed[..7], rest, true)
+    } else {
+        return None;
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() {
+        return None;
+    }
+    let default_port = if is_http { ":80" } else { ":443" };
+    let host_end = authority
+        .strip_suffix(default_port)
+        .map_or(authority.len(), str::len);
+    Some(UrlParts {
+        scheme,
+        is_http,
+        host_and_port: &rest[..host_end],
+        tail: &rest[host_end..],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

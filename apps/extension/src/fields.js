@@ -30,7 +30,7 @@ export function pageFields(command) {
     let username = null;
     if (passwords.length) {
       if (explicit.length === 1) username = explicit[0];
-      else if (!explicit.length) username = fields.slice(0, fields.indexOf(passwords[0])).filter(field => text.includes(field) && field.type === 'text').at(-1) ?? null;
+      else if (!explicit.length) username = fields.slice(0, fields.indexOf(passwords[0])).filter(field => text.includes(field) && (field.type === 'text' || field.type === 'tel')).at(-1) ?? null;
     } else if (!codes.length && text.length === 1) {
       // An email field alone is also common in newsletters and contact forms.
       const field = text[0], hint = hints(field);

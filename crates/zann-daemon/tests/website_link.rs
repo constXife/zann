@@ -106,16 +106,12 @@ fn explicit_link_preserves_password_history_and_origin_and_never_overrides_sso()
         let fields = zann_ui_core::project_item_fields(&stored.payload_json).unwrap();
         let sites: Vec<_> = fields.iter().filter(|f| f.website_url.is_some()).collect();
         assert_eq!(sites.len(), 2);
-        assert_eq!(sites[0].sign_in_label, Some("autofill.byPassword"));
+        assert_eq!(sites[0].sign_in_label, None);
         assert_eq!(sites[1].value, "https://portal.example.com:8443/");
         let password = matches!(mode, WebsiteSignIn::Password);
         assert_eq!(
             sites[1].sign_in_label,
-            Some(if password {
-                "autofill.byPassword"
-            } else {
-                "autofill.viaSso"
-            })
+            (!password).then_some("autofill.viaSso")
         );
         assert!(
             matches!(&client.send(query(URL)), Reply::Matches { page } if page.items.len() == usize::from(password))

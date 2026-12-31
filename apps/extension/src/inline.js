@@ -15,7 +15,7 @@ function reportSize() {
   // The reset, context and loading messages can all precede the first frame.
   // Retain the viewport until there is a usable list, prompt or error.
   if (!opening || busy || document.body.inert) return;
-  const height = Math.max(56, Math.min(320, Math.ceil(document.body.getBoundingClientRect().height)));
+  const height = Math.max(48, Math.min(320, Math.ceil(document.body.getBoundingClientRect().height)));
   if (height === reportedHeight) return;
   reportedHeight = height;
   send({ type: 'size', height });
@@ -41,7 +41,7 @@ function reset() {
   opening = null; host = null; reportedHeight = undefined;
   document.activeElement?.blur();
   clear(); buttons(true);
-  $('mode').hidden = true; $('status').textContent = '';
+  $('header').hidden = true; $('mode').hidden = true; $('status').textContent = '';
   document.body.inert = false; document.body.hidden = true;
 }
 function fill(item) { if (busy) return; buttons(true); send({ type: 'fill', item_id: item.item_id }); }
@@ -68,7 +68,7 @@ function receive(message) {
     document.body.inert = true;
     document.activeElement?.blur();
     buttons(true);
-    $('mode').hidden = true; $('status').textContent = '';
+    $('header').hidden = true; $('mode').hidden = true; $('status').textContent = '';
     loginList.park();
     return;
   }
@@ -80,7 +80,7 @@ function receive(message) {
   if (message.type === 'context') {
     host = message.host;
     const label = { username: 'Только логин', otp: 'Код 2FA' }[message.kind];
-    $('mode').hidden = !label; $('mode').textContent = label ?? '';
+    $('header').hidden = !label; $('mode').hidden = !label; $('mode').textContent = label ?? '';
   }
   if (message.type === 'new-password') { clear(); $('status').textContent = 'Надёжный пароль для нового аккаунта'; $('generate').hidden = false; buttons(false); }
   if (message.type === 'loading') {
@@ -107,9 +107,9 @@ function receive(message) {
   if (message.type === 'generated') { clear(); $('status').textContent = `Новый надёжный пароль · ${message.length} символа. Сохраните логин отдельно после заполнения.`; $('use-generated').hidden = false; buttons(false); }
   reportSize();
 }
-for (const [id, type] of [['close', 'close'], ['retry', 'retry'], ['generate', 'generate'], ['use-generated', 'use-generated']]) $(id).addEventListener('click', event => {
-  if (!event.isTrusted || (busy && id !== 'close')) return;
-  if (id !== 'close') buttons(true); send({ type });
+for (const [id, type] of [['retry', 'retry'], ['generate', 'generate'], ['use-generated', 'use-generated']]) $(id).addEventListener('click', event => {
+  if (!event.isTrusted || busy) return;
+  buttons(true); send({ type });
 });
 document.addEventListener('keydown', event => {
   if (event.isComposing || !event.isTrusted || event.defaultPrevented || !['ArrowDown', 'ArrowUp', 'Escape', 'Enter', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;

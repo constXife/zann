@@ -145,13 +145,15 @@ fn login_labels(payload: &EncryptedPayload) -> std::collections::BTreeMap<String
             continue;
         };
         let label = if site.rules == MatchRules::Sso {
-            "autofill.viaSso"
+            Some("autofill.viaSso")
         } else if blocked.contains(origin) {
-            "autofill.noFill"
+            Some("autofill.noFill")
         } else {
-            "autofill.byPassword"
+            None
         };
-        labels.insert(website_keys(index).0, label);
+        if let Some(label) = label {
+            labels.insert(website_keys(index).0, label);
+        }
     }
     labels
 }

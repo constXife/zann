@@ -36,11 +36,11 @@ export function installInline(fields, keyIcon) {
     if (!anchor?.isConnected || !anchor.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || location.href !== topURL) { close(); return; }
     const r = anchor.getBoundingClientRect();
     if (r.width < 44 || r.height < 20 || r.bottom < 0 || r.top > innerHeight) { close(); return; }
-    icon.style.cssText = `position:fixed;left:${Math.max(r.left, r.right - 28)}px;top:${r.top + Math.max(0, (r.height - 24) / 2)}px;width:24px;height:24px;padding:4px;display:grid;place-items:center;pointer-events:auto;border:0;border-radius:5px;background:transparent;color:light-dark(#007aff,#71b1ff);`;
+    icon.style.cssText = `position:fixed;left:${Math.max(r.left, r.right - 28)}px;top:${r.top + Math.max(0, (r.height - 24) / 2)}px;width:24px;height:24px;padding:4px;display:grid;place-items:center;pointer-events:auto;border:0;border-radius:5px;background:transparent;color:light-dark(#006e53,#65dcb6);`;
     if (picker && !picker.inert) {
-      const width = Math.min(320, innerWidth - 16), height = Math.min(pickerHeight, innerHeight - 16);
-      const above = r.top >= height + 8;
-      const y = above ? r.top - height - 8 : r.bottom + height + 8 <= innerHeight ? r.bottom + 8 : Math.max(8, innerHeight - height - 8);
+      const width = Math.min(Math.max(Math.round(r.width), 260), 400, innerWidth - 16), height = Math.min(pickerHeight, innerHeight - 16);
+      const below = r.bottom + height + 8 <= innerHeight;
+      const y = below ? r.bottom + 8 : r.top >= height + 8 ? r.top - height - 8 : Math.max(8, innerHeight - height - 8);
       const x = Math.max(8, Math.min(r.left, innerWidth - width - 8));
       if (picker.style.visibility === 'hidden') {
         Object.assign(picker.style, {
@@ -176,7 +176,7 @@ export function installInline(fields, keyIcon) {
         document.visibilityState !== 'visible' || location.href !== topURL ||
         !(field instanceof HTMLInputElement) || field.matches(':focus') ||
         field.disabled || field.readOnly || field.autocomplete === 'new-password' ||
-        !(['text', 'email', 'password'].includes(field.type) || field.autocomplete === 'one-time-code')) return;
+        !(['text', 'email', 'tel', 'password'].includes(field.type) || field.autocomplete === 'one-time-code')) return;
     // Only a focus on this exact node in the same input task can join.
     // No field token, form scan, or native request on pointerdown.
     const attempt = pointer = { field, request: ++request };
