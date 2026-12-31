@@ -25,8 +25,14 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     await frame.waitForFunction(() => document.querySelector('.match') || document.getElementById('retry').hidden === false, null, { timeout: 10000 });
     assert.equal(await frame.locator('#status').textContent(), '', 'query must succeed');
     assert.equal(await frame.locator('.match').count(), 2, 'all native pages searched');
+    const expectedWidth = await site.locator('[name=username]').evaluate(
+      el => Math.min(Math.max(Math.round(el.getBoundingClientRect().width), 260), 400, innerWidth - 16),
+    );
     await frame.waitForFunction(() => document.body.getBoundingClientRect().height < 180);
-    await frame.waitForFunction(() => innerWidth === 320 && innerHeight === Math.ceil(document.body.getBoundingClientRect().height));
+    await frame.waitForFunction(
+      w => innerWidth === w && innerHeight === Math.ceil(document.body.getBoundingClientRect().height),
+      expectedWidth,
+    );
     assert.equal(await frame.locator('#brand svg').count(), 1);
     assert.equal((await frame.locator('header').innerText()).includes('example.test'), false);
     assert.equal(await frame.locator('.match .avatar').count(), 0);
@@ -39,10 +45,10 @@ test('document-bound inline chooser uses real Rust search/fill and refuses page-
     assert.equal(await icon.count(), 1, 'the cached fixture favicon appears next to the login');
     assert.equal(await icon.evaluate(canvas => canvas.width === 16 && canvas.height === 16 &&
       canvas.getContext('2d').getImageData(0, 0, 16, 16).data.some(byte => byte !== 0)), true);
-    await site.setViewportSize({ width: 320, height: 640 });
-    await frame.waitForFunction(() => innerWidth === 304 && document.documentElement.scrollWidth <= innerWidth);
+    await site.setViewportSize({ width: 240, height: 640 });
+    await frame.waitForFunction(() => innerWidth === 224 && document.documentElement.scrollWidth <= innerWidth);
     await site.setViewportSize({ width: 736, height: 720 });
-    await frame.waitForFunction(() => innerWidth === 320);
+    await frame.waitForFunction(w => innerWidth === w, expectedWidth);
     assert.equal(await frame.locator('footer').count(), 0);
     assert.equal(await frame.locator('#generate').isVisible(), false, 'login fields do not show the generator');
     assert.equal(await frame.locator('#totp').count(), 0, 'no permanent TOTP checkbox');
