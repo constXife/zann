@@ -35,30 +35,49 @@ pub(crate) async fn login_service_account(
         return Err(AuthError::DbError);
     };
 
+    // Reject unknown prefixes before acquiring a KDF permit or running Argon2id
+    // so an unauthenticated caller cannot exhaust the KDF pool with random tokens.
+    if accounts.is_empty() {
+        metrics::auth_login("invalid", "service_account");
+        tracing::warn!(
+            event = "auth_login_failed",
+            reason = "invalid_token",
+            method = "service_account",
+            ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
+            request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
+            "Login failed"
+        );
+        return Err(AuthError::Unauthorized("invalid_token"));
+    }
+
     let params = KdfParams {
         algorithm: state.config.auth.kdf.algorithm.clone(),
         iterations: state.config.auth.kdf.iterations,
         memory_kb: state.config.auth.kdf.memory_kb,
         parallelism: state.config.auth.kdf.parallelism,
     };
-    let _permit =
-        match metrics::acquire_kdf_permit(&state.argon2_semaphore, "service_account_login").await {
-            Ok(permit) => permit,
-            Err(_) => {
-                metrics::auth_login("kdf_error", "service_account");
-                tracing::error!(
-                    event = "auth_login_failed",
-                    reason = "kdf_error",
-                    method = "service_account",
-                    ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
-                    request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
-                    "Login failed"
-                );
-                return Err(AuthError::Kdf);
-            }
-        };
-    let token_hash =
-        if let Ok(value) = hash_service_token(&payload.token, &state.token_pepper, &params) {
+    let token_hash = {
+        let _permit =
+            match metrics::acquire_kdf_permit(&state.argon2_semaphore, "service_account_login")
+                .await
+            {
+                Ok(permit) => permit,
+                Err(_) => {
+                    metrics::auth_login("kdf_error", "service_account");
+                    tracing::error!(
+                        event = "auth_login_failed",
+                        reason = "kdf_error",
+                        method = "service_account",
+                        ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
+                        request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
+                        "Login failed"
+                    );
+                    return Err(AuthError::Kdf);
+                }
+            };
+        if let Ok(value) =
+            hash_service_token_async(&payload.token, &state.token_pepper, &params).await
+        {
             value
         } else {
             metrics::auth_login("kdf_error", "service_account");
@@ -71,7 +90,8 @@ pub(crate) async fn login_service_account(
                 "Login failed"
             );
             return Err(AuthError::Kdf);
-        };
+        }
+    };
 
     let account = if let Some(account) = accounts.into_iter().find(|sa| sa.token_hash == token_hash)
     {

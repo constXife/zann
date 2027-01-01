@@ -36,6 +36,13 @@ struct TestApp {
 
 impl TestApp {
     async fn new() -> Self {
+        Self::with_kdf_permits(4).await
+    }
+
+    /// `kdf_permits` sizes the Argon2 semaphore. Zero makes any code path that
+    /// takes a KDF permit block forever, which is how
+    /// `unknown_service_account_token_skips_kdf` observes whether hashing happens.
+    async fn with_kdf_permits(kdf_permits: usize) -> Self {
         static INIT: std::sync::Once = std::sync::Once::new();
         INIT.call_once(|| {
             let _ = tracing_subscriber::fmt()
@@ -78,7 +85,7 @@ impl TestApp {
             identity_key: support::test_identity_key(),
             access_token_ttl_seconds: 3600,
             refresh_token_ttl_seconds: 3600,
-            argon2_semaphore: std::sync::Arc::new(Semaphore::new(4)),
+            argon2_semaphore: std::sync::Arc::new(Semaphore::new(kdf_permits)),
             account_access: Default::default(),
             oidc_jwks_cache: OidcJwksCache::new(),
             config: config_for_state,
@@ -154,6 +161,17 @@ impl TestApp {
         response.status()
     }
 
+    async fn get_status_with_token(&self, uri: &str, token: &str) -> StatusCode {
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = self.app.clone().oneshot(request).await.expect("response");
+        response.status()
+    }
+
     async fn send_json_status(
         &self,
         method: Method,
@@ -182,6 +200,38 @@ impl TestApp {
             .await;
         assert_eq!(status, StatusCode::CREATED, "register failed: {:?}", json);
         json
+    }
+
+    /// Inserts a user straight into the database. Unlike `register` this performs
+    /// no KDF, so it is usable on an app built with no KDF permits.
+    async fn seed_user(&self, email: &str) {
+        let now = chrono::Utc::now();
+        let user = zann_core::User {
+            id: Uuid::now_v7(),
+            email: email.to_string(),
+            full_name: None,
+            password_hash: None,
+            kdf_salt: "salt".to_string(),
+            kdf_algorithm: "argon2id".to_string(),
+            kdf_iterations: 1,
+            kdf_memory_kb: 8,
+            kdf_parallelism: 1,
+            recovery_key_hash: None,
+            auth_epoch: 1,
+            active_recovery_id: None,
+            status: zann_core::UserStatus::Active,
+            deleted_at: None,
+            deleted_by_user_id: None,
+            deleted_by_device_id: None,
+            row_version: 1,
+            created_at: now,
+            updated_at: now,
+            last_login_at: None,
+        };
+        UserRepo::new(&self.pool)
+            .create(&user)
+            .await
+            .expect("create user");
     }
 
     async fn create_service_account(&self, owner_email: &str) -> String {
@@ -686,5 +736,71 @@ async fn pending_recovery_blocks_login_and_refresh_without_partial_devices() {
         response.status(),
         StatusCode::UNAUTHORIZED,
         "the old access token must be rejected by HTTP admission"
+    );
+}
+
+/// Service-account auth runs before any credential is proven, so a well-formed
+/// but unknown token must be rejected without spending an Argon2id hash on
+/// either the middleware path or `POST /v1/auth/service-account`.
+///
+/// Observed structurally rather than by timing: with a zero-permit KDF semaphore
+/// any path that hashes blocks forever, so "returns promptly" means "did not hash"
+/// and "times out" means "did".
+#[tokio::test]
+#[cfg_attr(not(feature = "postgres-tests"), ignore = "requires TEST_DATABASE_URL")]
+async fn unknown_service_account_token_skips_kdf() {
+    let app = TestApp::with_kdf_permits(0).await;
+    // Seeded directly: registering would itself need a KDF permit.
+    app.seed_user("sa-owner@example.com").await;
+    let known_token = app.create_service_account("sa-owner@example.com").await;
+
+    // Unknown prefix: no candidate to compare against, so no KDF and no permit.
+    // Seeded tokens are hex, so a `z` in the prefix cannot collide with one.
+    let unknown_token = format!("zann_sa_zzzz{}", Uuid::now_v7().simple());
+    let middleware_status = tokio::time::timeout(
+        Duration::from_secs(5),
+        app.get_status_with_token("/v1/vaults", &unknown_token),
+    )
+    .await
+    .expect("unknown service-account token must not wait on a KDF permit in middleware");
+    assert_eq!(middleware_status, StatusCode::UNAUTHORIZED);
+
+    let (login_status, login_body) = tokio::time::timeout(
+        Duration::from_secs(5),
+        app.send_json(
+            Method::POST,
+            "/v1/auth/service-account",
+            json!({ "token": unknown_token }),
+        ),
+    )
+    .await
+    .expect("unknown service-account token must not wait on a KDF permit on login");
+    assert_eq!(login_status, StatusCode::UNAUTHORIZED);
+    assert_eq!(login_body["error"], "invalid_token");
+
+    // A token whose prefix does exist still has to be verified, which needs a
+    // permit. This keeps the assertions above from passing vacuously.
+    let middleware_blocked = tokio::time::timeout(
+        Duration::from_secs(1),
+        app.get_status_with_token("/v1/vaults", &known_token),
+    )
+    .await;
+    assert!(
+        middleware_blocked.is_err(),
+        "a real service-account token must verify under the KDF semaphore in middleware"
+    );
+
+    let login_blocked = tokio::time::timeout(
+        Duration::from_secs(1),
+        app.send_json(
+            Method::POST,
+            "/v1/auth/service-account",
+            json!({ "token": known_token }),
+        ),
+    )
+    .await;
+    assert!(
+        login_blocked.is_err(),
+        "a real service-account token must verify under the KDF semaphore on login"
     );
 }

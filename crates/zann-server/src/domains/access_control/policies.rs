@@ -186,4 +186,45 @@ mod tests {
             PolicyDecision::Allow
         );
     }
+
+    #[test]
+    fn default_policies_do_not_grant_cross_vault_children() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../config/policies.default.yaml");
+        let rules: Vec<super::PolicyRule> =
+            zann_yaml::from_str(&std::fs::read_to_string(path).expect("read default policies"))
+                .expect("parse default policies");
+        let policies = PolicySet::from_rules(rules);
+
+        let user = test_identity();
+        assert_eq!(
+            policies.evaluate(&user, "list", "vaults"),
+            PolicyDecision::Allow
+        );
+        assert_eq!(
+            policies.evaluate(&user, "write", "vaults"),
+            PolicyDecision::Allow
+        );
+
+        for (action, resource) in [
+            ("list", "vaults/some-vault/items"),
+            ("list", "vaults/some-vault/members"),
+            ("read", "vaults/some-vault/items/some-item"),
+            ("read", "vaults/some-vault/items/some-item/file"),
+            ("write", "vaults/some-vault/items"),
+        ] {
+            assert_eq!(
+                policies.evaluate(&user, action, resource),
+                PolicyDecision::NoMatch,
+                "default policy must not bypass vault membership for {action} {resource}"
+            );
+        }
+
+        let mut admin = test_identity();
+        admin.groups.push("admins".to_string());
+        assert_eq!(
+            policies.evaluate(&admin, "list", "vaults/some-vault/items"),
+            PolicyDecision::Allow
+        );
+    }
 }

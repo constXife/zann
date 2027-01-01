@@ -5,7 +5,7 @@ use crate::app::AppState;
 use crate::config::AuthMode;
 use crate::domains::auth::core::mutation;
 use crate::domains::auth::core::passwords::{
-    derive_auth_hash, hash_password, kdf_params_from_user, verify_password,
+    derive_auth_hash_async, hash_password_async, kdf_params_from_user, verify_password_async,
 };
 use crate::domains::errors::ServiceError;
 use crate::infra::metrics;
@@ -168,17 +168,24 @@ pub async fn change_password(
         }
     };
 
-    let _permit =
-        match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_change_password").await {
-            Ok(permit) => permit,
-            Err(_) => {
-                tracing::error!(event = "users_me_password_failed", "Argon2 limiter closed");
-                return Err(MeError::Kdf);
-            }
+    let valid = {
+        let _permit =
+            match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_change_password")
+                .await
+            {
+                Ok(permit) => permit,
+                Err(_) => {
+                    tracing::error!(event = "users_me_password_failed", "Argon2 limiter closed");
+                    return Err(MeError::Kdf);
+                }
+            };
+        let Ok(valid) =
+            verify_password_async(&user, &cmd.current_password, &state.password_pepper).await
+        else {
+            tracing::error!(event = "users_me_password_failed", "KDF error");
+            return Err(MeError::Kdf);
         };
-    let Ok(valid) = verify_password(&user, &cmd.current_password, &state.password_pepper) else {
-        tracing::error!(event = "users_me_password_failed", "KDF error");
-        return Err(MeError::Kdf);
+        valid
     };
 
     if !valid {
@@ -186,28 +193,32 @@ pub async fn change_password(
     }
 
     let params = kdf_params_from_user(&user);
-    let _permit =
-        match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_change_password").await {
-            Ok(permit) => permit,
-            Err(_) => {
-                tracing::error!(event = "users_me_password_failed", "Argon2 limiter closed");
-                return Err(MeError::Kdf);
-            }
-        };
-    let auth_hash = if let Ok(value) = derive_auth_hash(&cmd.new_password, &user.kdf_salt, &params)
-    {
-        value
-    } else {
-        tracing::error!(event = "users_me_password_failed", "KDF error");
-        return Err(MeError::Kdf);
-    };
-    let password_hash =
-        if let Ok(value) = hash_password(&auth_hash, &state.password_pepper, &params) {
+    let password_hash = {
+        let _permit =
+            match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_change_password")
+                .await
+            {
+                Ok(permit) => permit,
+                Err(_) => {
+                    tracing::error!(event = "users_me_password_failed", "Argon2 limiter closed");
+                    return Err(MeError::Kdf);
+                }
+            };
+        let auth_hash = if let Ok(value) =
+            derive_auth_hash_async(&cmd.new_password, &user.kdf_salt, &params).await
+        {
             value
         } else {
             tracing::error!(event = "users_me_password_failed", "KDF error");
             return Err(MeError::Kdf);
         };
+        if let Ok(value) = hash_password_async(auth_hash, &state.password_pepper, &params).await {
+            value
+        } else {
+            tracing::error!(event = "users_me_password_failed", "KDF error");
+            return Err(MeError::Kdf);
+        }
+    };
     let mut tx = mutation::begin(state, identity).await?;
     let Ok(affected) = UserRepo::update_password_hash_in(
         &mut *tx,

@@ -42,38 +42,26 @@ pub async fn register(
         parallelism: state.config.auth.kdf.parallelism,
     };
     let kdf_salt = random_kdf_salt();
-    let _permit = match metrics::acquire_kdf_permit(&state.argon2_semaphore, "auth_register").await
-    {
-        Ok(permit) => permit,
-        Err(_) => {
-            metrics::auth_register("kdf_error");
-            tracing::error!(
-                event = "auth_register_failed",
-                reason = "kdf_error",
-                email = "redacted",
-                ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
-                request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
-                "Registration failed"
-            );
-            return Err(AuthError::Kdf);
-        }
-    };
-    let auth_hash = if let Ok(value) = derive_auth_hash(&payload.password, &kdf_salt, &params) {
-        value
-    } else {
-        metrics::auth_register("kdf_error");
-        tracing::error!(
-            event = "auth_register_failed",
-            reason = "kdf_error",
-            email = "redacted",
-            ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
-            request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
-            "Registration failed"
-        );
-        return Err(AuthError::Kdf);
-    };
-    let password_hash =
-        if let Ok(value) = hash_password(&auth_hash, &state.password_pepper, &params) {
+    let password_hash = {
+        let _permit =
+            match metrics::acquire_kdf_permit(&state.argon2_semaphore, "auth_register").await {
+                Ok(permit) => permit,
+                Err(_) => {
+                    metrics::auth_register("kdf_error");
+                    tracing::error!(
+                        event = "auth_register_failed",
+                        reason = "kdf_error",
+                        email = "redacted",
+                        ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
+                        request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
+                        "Registration failed"
+                    );
+                    return Err(AuthError::Kdf);
+                }
+            };
+        let auth_hash = if let Ok(value) =
+            derive_auth_hash_async(&payload.password, &kdf_salt, &params).await
+        {
             value
         } else {
             metrics::auth_register("kdf_error");
@@ -87,6 +75,21 @@ pub async fn register(
             );
             return Err(AuthError::Kdf);
         };
+        if let Ok(value) = hash_password_async(auth_hash, &state.password_pepper, &params).await {
+            value
+        } else {
+            metrics::auth_register("kdf_error");
+            tracing::error!(
+                event = "auth_register_failed",
+                reason = "kdf_error",
+                email = "redacted",
+                ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
+                request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
+                "Registration failed"
+            );
+            return Err(AuthError::Kdf);
+        }
+    };
 
     let user = User {
         id: Uuid::now_v7(),
