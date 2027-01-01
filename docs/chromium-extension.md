@@ -18,7 +18,7 @@ Use Rust 1.92.0, Node 24 and the lockfiles in this repository:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.106 --locked
+cargo install wasm-bindgen-cli --version 0.2.132 --locked
 node apps/extension/build.mjs
 cargo build -p zann-native-host --locked
 ```
