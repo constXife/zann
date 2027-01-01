@@ -30,3 +30,20 @@ resolver = "2"
 # shipped libraries retain their normal release profile.
 [profile.release.build-override]
 strip = "none"
+
+# Full debuginfo for workspace crates and their dependency tree means tens of
+# gigabytes in target/debug/deps and extra linker work on every rebuild.
+# line-tables-only keeps readable backtraces (file + line) while dropping type
+# and variable descriptions: a debugger shows less, a panic shows the same. For
+# step-by-step debugging, temporarily switch back to debug = true.
+# (split-debuginfo = "unpacked" is already the macOS default and is enabled for
+# Linux devShells in flake.nix, keeping Windows MSVC builds portable.)
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies are rarely rebuilt, so keeping them optimized is cheap: tests
+# and dev builds run third-party code (crypto, sqlite, tokio) at normal speed
+# instead of debug speed. The cost is one full rebuild when this is introduced.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

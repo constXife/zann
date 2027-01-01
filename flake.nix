@@ -21,14 +21,33 @@
           overlays = [ (import rust-overlay) ];
         };
       pkgs = pkgsFor system;
-      # Без этого cargo протекал из глобального профиля пользователя,
-      # и проект собирался версией, отличной от rust-toolchain.toml.
+      # Without this, cargo leaked in from the user's global profile and the
+      # project was built with a version other than rust-toolchain.toml.
       toolchainFor = p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
       rustToolchain = toolchainFor pkgs;
 
-      # zann-cli ставится и на десктоп, и на aarch64-хосты, поэтому пакет
-      # собирается под обе архитектуры. Локальные devShell проверены только
-      # на x86_64; кросс-платформенность CLI проверяется отдельными пакетами.
+      # Since 1.90, rustc on x86_64-unknown-linux-gnu links with its bundled
+      # rust-lld instead of ld.bfd, so the baseline is already fast. mold still
+      # beats lld on large binaries (heavy workspace + libcosmic), and unpacked
+      # split-debuginfo keeps DWARF sections in .dwo files so the linker does
+      # not copy them into every binary. gcc 15 understands -fuse-ld=mold
+      # directly, so the shell does not need clang.
+      #
+      # Flags are set through env rather than .cargo/config.toml: the linker
+      # path comes from the nix store and the shell stays hermetic, so builds
+      # outside `nix develop` do not break on a missing mold.
+      #
+      # The variable is deliberately target-specific: RUSTFLAGS would also hit
+      # cross targets (iOS/Android/Windows), where mold and Linux split-debuginfo
+      # do not apply.
+      moldEnv = {
+        CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS =
+          "-C link-arg=-fuse-ld=mold -C split-debuginfo=unpacked";
+      };
+
+      # zann-cli and zann-server target both desktop and aarch64 hosts, so
+      # packages build for both architectures. Local devShells are verified on
+      # x86_64; CLI cross-platform support is checked by per-arch packages.
       packageSystems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -48,9 +67,8 @@
           pname = "zann-cli";
           version = "0.1.0";
           src = self;
-          # Не cargoHash: он требует ручного обновления при каждом изменении
-          # зависимостей. Cargo.lock не содержит git-источников, поэтому
-          # вендоринг выводится из него напрямую.
+          # Not cargoHash: that requires a manual update on every dependency bump.
+          # Cargo.lock has no git sources, so vendoring is derived directly.
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [
             "--package"
@@ -105,8 +123,8 @@
           meta.mainProgram = "zann-server";
         };
 
-      # apps/cosmic живёт вне воркспейса и собирается свежим stable, а не пином
-      # из rust-toolchain.toml: rust-version у libcosmic выше.
+      # apps/cosmic lives outside the workspace and builds with the latest stable
+      # rather than the rust-toolchain.toml pin: libcosmic requires a newer MSRV.
       zannCosmic =
         let
           toolchain = pkgs.rust-bin.stable.latest.default;
@@ -114,8 +132,8 @@
             cargo = toolchain;
             rustc = toolchain;
           };
-          # Библиотеки, которые грузятся через dlopen и потому не попадают в
-          # rpath: без них приложение падает на старте с NoWaylandLib.
+          # Libraries loaded via dlopen do not end up in rpath; without them the
+          # app fails at startup with NoWaylandLib.
           runtimeLibs = with pkgs; [
             libxkbcommon
             libheif
@@ -130,21 +148,20 @@
           src = self;
           cargoRoot = "apps/cosmic";
           buildAndTestSubdir = "apps/cosmic";
-          # libcosmic держит iced git-подмодулем, а хешированный fetchgit
-          # подмодули не выкачивает — крейты из iced/ тогда не находятся.
-          # Submodules умеет только ветка allowBuiltinFetchGit, она же
-          # избавляет от одиннадцати outputHashes. Цена — fetch на этапе
-          # вычисления вместо content-addressed выборки.
+          # libcosmic keeps iced as a git submodule, and a hashed fetchgit does
+          # not fetch submodules, so crates under iced/ are not found. Only the
+          # allowBuiltinFetchGit path handles submodules, and it also avoids
+          # eleven outputHashes. The cost is a fetch at evaluation time instead
+          # of a content-addressed fetch.
           cargoLock = {
             lockFile = ./apps/cosmic/Cargo.lock;
             allowBuiltinFetchGit = true;
           };
 
-          # И пример seed_demo_vault, и tests/flows.rs создают записи через
-          # debug_create_kv_item, который в zann-ffi объявлен под
-          # #[cfg(debug_assertions)] и в release не существует. Поэтому пакет
-          # собирает только бинарь и не гоняет тесты — их место в debug CI и
-          # `just cosmic-test`.
+          # Both the seed_demo_vault example and tests/flows.rs create items via
+          # debug_create_kv_item, which is gated on #[cfg(debug_assertions)] and
+          # absent in release. The package therefore builds only the binary and
+          # skips tests; those belong in debug CI and `just cosmic-test`.
           cargoBuildFlags = [
             "--bin"
             "zann-cosmic"
@@ -165,13 +182,13 @@
               expat
               fontconfig
               freetype
-              # zann-ffi тянет zann-keystore, а тот hidapi для FIDO2-ключей;
-              # его C-часть требует libudev с заголовками.
+              # zann-keystore pulls in hidapi for FIDO2 keys; its C build needs
+              # libudev headers.
               udev
             ]
             ++ runtimeLibs;
 
-          # Общие иконки продукта не принадлежат отдельному клиенту.
+          # Shared product icons do not belong to a single client.
           postInstall = ''
             install -Dm644 apps/cosmic/data/com.rlyeh.zann.Cosmic.desktop \
               $out/share/applications/com.rlyeh.zann.Cosmic.desktop
@@ -234,71 +251,82 @@
           default = zann-cli;
         }
         // nixpkgs.lib.optionalAttrs (s == system) {
-          # COSMIC-клиент только под x86_64: libcosmic на aarch64 никто не проверял.
+          # COSMIC client is x86_64-only: nobody has verified libcosmic on aarch64.
           zann-cosmic = zannCosmic;
         }
       );
 
       devShells.${system} = {
-        default = pkgs.mkShell {
-          packages = with pkgs; [
-            rustToolchain
-            k6
-            pkg-config
-            openssl
-            # hidapi (через ctap-hid-fido2) собирает C-часть и требует libudev
-            # с заголовками; без него FIDO2-бэкенд кейстора не компилируется.
-            udev
-            jemalloc
-            llvm
-            libxkbcommon
-            libheif
-            wayland
-            wayland-protocols
-          ];
-          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
-            pkgs.openssl
-            pkgs.libxkbcommon
-            pkgs.wayland
-          ];
-          OPENSSL_DIR = pkgs.openssl.dev;
-          OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
-          OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
-        };
+        default = pkgs.mkShell (
+          moldEnv
+          // {
+            packages = with pkgs; [
+              rustToolchain
+              mold
+              cargo-nextest
+              cargo-sweep
+              k6
+              pkg-config
+              openssl
+              # hidapi (via ctap-hid-fido2) builds a C part and needs libudev
+              # headers; without them the keystore FIDO2 backend fails to build.
+              udev
+              jemalloc
+              llvm
+              libxkbcommon
+              libheif
+              wayland
+              wayland-protocols
+            ];
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.openssl
+              pkgs.libxkbcommon
+              pkgs.wayland
+            ];
+            OPENSSL_DIR = pkgs.openssl.dev;
+            OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
+            OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
+          }
+        );
 
-        # apps/cosmic живёт вне воркспейса и тянет libcosmic, чей rust-version
-        # опережает пин из rust-toolchain.toml. Отдельный шелл со свежим stable
-        # не трогает сборку остального репозитория.
-        cosmic = pkgs.mkShell {
-          packages = with pkgs; [
-            rust-bin.stable.latest.default
-            pkg-config
-            openssl
-            udev
-            libxkbcommon
-            libheif
-            wayland
-            wayland-protocols
-            expat
-            fontconfig
-            freetype
-            libGL
-            vulkan-loader
-          ];
-          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
-            pkgs.libxkbcommon
-            pkgs.wayland
-            pkgs.expat
-            pkgs.fontconfig
-            pkgs.freetype
-            pkgs.libGL
-            pkgs.vulkan-loader
-          ];
-          OPENSSL_DIR = pkgs.openssl.dev;
-          OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
-          OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
-          ZANN_COSMIC_SHELL = "1";
-        };
+        # apps/cosmic lives outside the workspace and pulls in libcosmic, whose
+        # rust-version is ahead of the rust-toolchain.toml pin. A separate shell
+        # with the latest stable leaves the rest of the repository's build alone.
+        cosmic = pkgs.mkShell (
+          moldEnv
+          // {
+            packages = with pkgs; [
+              rust-bin.stable.latest.default
+              mold
+              cargo-nextest
+              pkg-config
+              openssl
+              udev
+              libxkbcommon
+              libheif
+              wayland
+              wayland-protocols
+              expat
+              fontconfig
+              freetype
+              libGL
+              vulkan-loader
+            ];
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.libxkbcommon
+              pkgs.wayland
+              pkgs.expat
+              pkgs.fontconfig
+              pkgs.freetype
+              pkgs.libGL
+              pkgs.vulkan-loader
+            ];
+            OPENSSL_DIR = pkgs.openssl.dev;
+            OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";
+            OPENSSL_INCLUDE_DIR = "${pkgs.openssl.dev}/include";
+            ZANN_COSMIC_SHELL = "1";
+          }
+        );
       };
     };
 }
