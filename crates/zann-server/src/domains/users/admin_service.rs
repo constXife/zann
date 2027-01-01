@@ -8,7 +8,7 @@ use crate::app::AppState;
 use crate::config::AuthMode;
 use crate::domains::auth::core::mutation;
 use crate::domains::auth::core::passwords::{
-    derive_auth_hash, hash_password, random_kdf_salt, KdfParams,
+    derive_auth_hash_async, hash_password_async, random_kdf_salt, KdfParams,
 };
 use crate::domains::errors::ServiceError;
 use crate::infra::metrics;
@@ -174,26 +174,29 @@ pub async fn create_user(
         updated_at: chrono::Utc::now(),
         last_login_at: None,
     };
-    let _permit = match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_create").await {
-        Ok(permit) => permit,
-        Err(_) => {
-            tracing::error!(event = "users_create_failed", "Argon2 limiter closed");
-            return Err(AdminUserError::Kdf);
-        }
-    };
-    let auth_hash = if let Ok(value) = derive_auth_hash(&cmd.password, &kdf_salt, &params) {
-        value
-    } else {
-        tracing::error!(event = "users_create_failed", "KDF error");
-        return Err(AdminUserError::Kdf);
-    };
-    let password_hash =
-        if let Ok(value) = hash_password(&auth_hash, &state.password_pepper, &params) {
+    let password_hash = {
+        let _permit =
+            match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_create").await {
+                Ok(permit) => permit,
+                Err(_) => {
+                    tracing::error!(event = "users_create_failed", "Argon2 limiter closed");
+                    return Err(AdminUserError::Kdf);
+                }
+            };
+        let auth_hash =
+            if let Ok(value) = derive_auth_hash_async(&cmd.password, &kdf_salt, &params).await {
+                value
+            } else {
+                tracing::error!(event = "users_create_failed", "KDF error");
+                return Err(AdminUserError::Kdf);
+            };
+        if let Ok(value) = hash_password_async(auth_hash, &state.password_pepper, &params).await {
             value
         } else {
             tracing::error!(event = "users_create_failed", "KDF error");
             return Err(AdminUserError::Kdf);
-        };
+        }
+    };
     user.password_hash = Some(password_hash);
     let repo = UserRepo::new(&state.db);
     if let Ok(Some(_)) = repo.get_by_email(&user.email).await {
@@ -418,8 +421,13 @@ pub async fn reset_password(
         memory_kb: u32::try_from(user.kdf_memory_kb).unwrap_or(0),
         parallelism: u32::try_from(user.kdf_parallelism).unwrap_or(0),
     };
-    let _permit =
-        match metrics::acquire_kdf_permit(&state.argon2_semaphore, "users_reset_password").await {
+    let password_hash = {
+        let _permit = match metrics::acquire_kdf_permit(
+            &state.argon2_semaphore,
+            "users_reset_password",
+        )
+        .await
+        {
             Ok(permit) => permit,
             Err(_) => {
                 tracing::error!(
@@ -429,19 +437,20 @@ pub async fn reset_password(
                 return Err(AdminUserError::Kdf);
             }
         };
-    let auth_hash = if let Ok(value) = derive_auth_hash(&password, &user.kdf_salt, &params) {
-        value
-    } else {
-        tracing::error!(event = "users_reset_password_failed", "KDF error");
-        return Err(AdminUserError::Kdf);
-    };
-    let password_hash =
-        if let Ok(value) = hash_password(&auth_hash, &state.password_pepper, &params) {
+        let auth_hash =
+            if let Ok(value) = derive_auth_hash_async(&password, &user.kdf_salt, &params).await {
+                value
+            } else {
+                tracing::error!(event = "users_reset_password_failed", "KDF error");
+                return Err(AdminUserError::Kdf);
+            };
+        if let Ok(value) = hash_password_async(auth_hash, &state.password_pepper, &params).await {
             value
         } else {
             tracing::error!(event = "users_reset_password_failed", "KDF error");
             return Err(AdminUserError::Kdf);
-        };
+        }
+    };
     let mut tx = mutation::begin(state, identity).await?;
     let Ok(affected) = UserRepo::update_password_hash_in(
         &mut *tx,

@@ -126,9 +126,28 @@ pub async fn login_internal(
         return Err(AuthError::Forbidden("user_disabled"));
     }
 
-    let _permit = match metrics::acquire_kdf_permit(&state.argon2_semaphore, "auth_login").await {
-        Ok(permit) => permit,
-        Err(_) => {
+    let valid = {
+        let _permit = match metrics::acquire_kdf_permit(&state.argon2_semaphore, "auth_login").await
+        {
+            Ok(permit) => permit,
+            Err(_) => {
+                metrics::auth_login("db_error", "internal");
+                tracing::error!(
+                    event = "auth_login_failed",
+                    reason = "kdf_error",
+                    user_id = "redacted",
+                    email = "redacted",
+                    method = "internal",
+                    ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
+                    request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
+                    "Login failed"
+                );
+                return Err(AuthError::Kdf);
+            }
+        };
+        let Ok(valid) =
+            verify_password_async(&user, &payload.password, &state.password_pepper).await
+        else {
             metrics::auth_login("db_error", "internal");
             tracing::error!(
                 event = "auth_login_failed",
@@ -141,21 +160,8 @@ pub async fn login_internal(
                 "Login failed"
             );
             return Err(AuthError::Kdf);
-        }
-    };
-    let Ok(valid) = verify_password(&user, &payload.password, &state.password_pepper) else {
-        metrics::auth_login("db_error", "internal");
-        tracing::error!(
-            event = "auth_login_failed",
-            reason = "kdf_error",
-            user_id = "redacted",
-            email = "redacted",
-            method = "internal",
-            ip = %ctx.client_ip.as_deref().unwrap_or("unknown"),
-            request_id = %ctx.request_id.as_deref().unwrap_or("unknown"),
-            "Login failed"
-        );
-        return Err(AuthError::Kdf);
+        };
+        valid
     };
 
     if !valid {

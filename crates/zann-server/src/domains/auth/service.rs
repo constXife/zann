@@ -19,8 +19,8 @@ use crate::config::{AuthMode, InternalRegistration};
 use crate::domains::auth::core::identity::identity_from_oidc;
 use crate::domains::auth::core::oidc::validate_oidc_jwt;
 use crate::domains::auth::core::passwords::{
-    derive_auth_hash, hash_password, hash_service_token, kdf_fingerprint, kdf_params_from_user,
-    random_kdf_salt, verify_password, KdfParams,
+    derive_auth_hash_async, hash_password_async, hash_service_token_async, kdf_fingerprint,
+    kdf_params_from_user, random_kdf_salt, verify_password_async, KdfParams,
 };
 use crate::domains::auth::core::tokens::hash_token;
 use crate::domains::auth::helpers::{
