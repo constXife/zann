@@ -70,11 +70,15 @@ fn replacement_cancels_the_real_core_read_and_current_read_projects_typed_fields
             .masked
     );
     assert!(detail.has_totp());
-    // The retained payload still opens the canonical edit draft.
+    // The retained payload still opens the canonical edit draft without
+    // grabbing focus on the title field.
+    let before_edit = state.editing_request_id();
     assert!(matches!(
         state.update(vault::Message::OpenEdit, &session),
-        vault::Outcome::Task(_)
+        vault::Outcome::None
     ));
+    assert_ne!(state.editing_request_id(), before_edit);
+    assert!(!state.can_edit());
     let _ = state.view();
 }
 
@@ -132,6 +136,13 @@ fn search_focus_moves_to_the_confirmed_result_before_copying() {
     assert!(state.detail().unwrap().fields.iter().all(|f| !f.revealed));
     state.update(OpenEdit, &session);
     assert!(!state.can_copy_field(Password));
+    assert!(!state.can_save());
+    state.update(
+        Editor(zann_cosmic::screens::editor::Message::Name(
+            "Updated".into(),
+        )),
+        &session,
+    );
     assert!(state.can_save());
     assert!(matches!(
         state.update(CopyField(Code), &session),

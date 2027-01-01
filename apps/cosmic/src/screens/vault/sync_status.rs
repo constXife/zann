@@ -201,6 +201,15 @@ impl State {
         let state = self.sync_indicator_state();
         let attention = state.as_ref().is_some_and(SyncIndicator::needs_attention)
             || self.sync_error().is_some();
+        let pending = matches!(state, Some(SyncIndicator::Pending { .. }));
+        let quiet_synced = !self.syncing()
+            && !attention
+            && !pending
+            && !self.sync.showing_details
+            && self.workspace.storages.len() <= 1;
+        if quiet_synced {
+            return None;
+        }
         let icon = state.as_ref().map(sync_icon).unwrap_or(if attention {
             "dialog-warning-symbolic"
         } else {
@@ -219,28 +228,33 @@ impl State {
                 .height(Length::Fixed(16.0)),
         )
         .class(if attention {
-            theme::Button::Destructive
+            crate::brand::danger()
+        } else if pending {
+            crate::brand::warning()
         } else {
             theme::Button::Icon
         })
         .padding(4)
         .on_press(Message::SyncIndicatorPressed);
-        let mut popup = widget::popover(button)
+        Some(self.wrap_sync_popover(button.into(), true))
+    }
+
+    pub(super) fn wrap_sync_popover<'a>(
+        &'a self,
+        trigger: Element<'a, Message>,
+        with_tooltip: bool,
+    ) -> Element<'a, Message> {
+        let mut popup = widget::popover(trigger)
             .position(widget::popover::Position::Bottom)
             .on_close(Message::CloseSyncDetails);
         if self.sync.showing_details {
             popup = popup.popup(self.sync_details_view());
         }
-        Some(if self.sync.showing_details {
+        if self.sync.showing_details || !with_tooltip {
             popup.into()
         } else {
-            widget::tooltip(
-                popup,
-                widget::text::body(t("sync.details")),
-                widget::tooltip::Position::Bottom,
-            )
-            .into()
-        })
+            crate::brand::tooltip(popup, t("sync.details"))
+        }
     }
 }
 
@@ -249,7 +263,7 @@ pub(super) fn sync_icon(indicator: &SyncIndicator) -> &'static str {
         SyncIndicator::Disconnected { .. } => "network-wired-disconnected-symbolic",
         SyncIndicator::Syncing { .. } => "emblem-synchronizing-symbolic",
         SyncIndicator::Failed { .. } => "dialog-warning-symbolic",
-        SyncIndicator::Pending { .. } => "go-up-symbolic",
+        SyncIndicator::Pending { .. } => "document-open-recent-symbolic",
         SyncIndicator::Synced { .. } => "emblem-ok-symbolic",
     }
 }

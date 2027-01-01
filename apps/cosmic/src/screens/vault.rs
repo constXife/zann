@@ -36,7 +36,7 @@ fn category_icon(schema_icon: &str) -> &'static str {
         "network" => "network-server-symbolic",
         "server" => "computer-symbolic",
         "list" => "view-list-symbolic",
-        "trash" => "user-trash-symbolic",
+        "trash" => "edit-delete-symbolic",
         _ => "folder-symbolic",
     }
 }
@@ -766,7 +766,6 @@ impl State {
 }
 
 mod view;
-use view::vault_label;
 pub use view::ListEmptyState;
 
 struct ItemSummaryView {
@@ -779,19 +778,15 @@ impl ItemSummaryView {
     fn new(mut summary: ItemSummary) -> Self {
         // Transfer the pixels once so Iced can cache the handle across redraws.
         let raster = match summary.custom_icon.take() {
-            Some(icon) => {
-                let side = zann_core::ItemIcon::SIDE;
-                Some(widget::icon::from_raster_pixels(
-                    side,
-                    side,
-                    icon.into_rgba(),
-                ))
-            }
+            Some(icon) => Some(crate::brand::rounded_raster(
+                zann_core::ItemIcon::SIDE,
+                icon.into_rgba(),
+            )),
             None => summary
                 .favicon_rgba
                 .take()
                 .filter(|pixels| pixels.len() == zann_core::SITE_ICON_RGBA_BYTES)
-                .map(|pixels| widget::icon::from_raster_pixels(16, 16, pixels)),
+                .map(|pixels| crate::brand::rounded_raster(16, pixels)),
         };
         Self {
             summary,

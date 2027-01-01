@@ -33,6 +33,8 @@ pub struct State {
     account_keys: account_access::AccountKeys,
     browser_pairings: Option<zann_daemon::PairingSettings>,
     browser_code: Option<browser::ActiveCode>,
+    browser_confirm_revoke: Option<String>,
+    confirm_remove_key: Option<String>,
     section: SettingsSection,
     preferences: DevicePreferences,
     close_to_tray: bool,
@@ -157,6 +159,8 @@ pub enum Message {
     Loaded(Result<Loaded, String>),
     RememberedLoaded(Result<RememberedUnlock, String>),
     Enroll,
+    AskRemove(String),
+    CancelRemove,
     Remove(String),
     UseKeystore,
     Forget,
@@ -233,6 +237,8 @@ impl State {
             account_keys: account_access::AccountKeys::default(),
             browser_pairings: None,
             browser_code: None,
+            browser_confirm_revoke: None,
+            confirm_remove_key: None,
             section: SettingsSection::General,
             preferences,
             close_to_tray,
@@ -449,10 +455,19 @@ impl State {
                     )
                 }));
             }
+            Message::AskRemove(credential_id) => {
+                if !self.unlock_busy {
+                    self.confirm_remove_key = Some(credential_id);
+                }
+            }
+            Message::CancelRemove => {
+                self.confirm_remove_key = None;
+            }
             Message::Remove(credential_id) => {
                 if self.unlock_busy {
                     return Outcome::None;
                 }
+                self.confirm_remove_key = None;
                 self.unlock_busy = true;
                 self.error = None;
                 let facade = session.facade();

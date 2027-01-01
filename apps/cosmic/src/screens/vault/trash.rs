@@ -152,7 +152,7 @@ impl State {
         };
         let shared = vault.kind == zann_core::VaultKind::Shared;
         let mut text = String::new();
-        let confirm = kind.permanent() || (kind == Kind::Move && (rows.len() > 1 || shared));
+        let confirm = kind.permanent() || kind == Kind::Move;
         if confirm {
             if rows.len() == 1 && kind != Kind::Empty {
                 if let Some(item) = self.items.iter().find(|r| rows.contains_key(&r.summary.id)) {

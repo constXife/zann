@@ -25,7 +25,10 @@ use crate::i18n::{has, t};
 mod autofill;
 mod fields;
 pub mod icons;
-use fields::field_row;
+use fields::{
+    field_row, menu_check_entry, menu_divider, menu_entry, menu_trigger_label, FIELD_HEIGHT,
+    LABEL_WIDTH, TRAILING_WIDTH,
+};
 use zann_ui_core::item_editor::{MatchMode, MatchRules};
 
 const FIELD_KINDS: &[FieldKind] = &[
@@ -35,6 +38,8 @@ const FIELD_KINDS: &[FieldKind] = &[
     FieldKind::Otp,
     FieldKind::Note,
 ];
+
+const EDITOR_CONTENT_MAX: f32 = 640.0;
 
 #[derive(Clone)]
 enum Mode {
@@ -57,6 +62,13 @@ pub struct State {
     icons: icons::Picker,
     generator: generator::State,
     generator_field: Option<usize>,
+    previous_generated: Option<(usize, String)>,
+    existing_folders: Vec<String>,
+    folder_focused: bool,
+    focused_website: Option<usize>,
+    website_focus_id: cosmic::iced::widget::Id,
+    editing_custom_field: Option<usize>,
+    custom_key_focus_id: cosmic::iced::widget::Id,
 }
 
 #[derive(Clone)]
@@ -64,16 +76,20 @@ pub enum Message {
     Icon(icons::Action),
     Name(String),
     Folder(String),
+    FocusFolder(bool),
     SetRules(usize, MatchRules),
     AddWebsite(MatchMode),
     RemoveWebsite(usize),
+    FocusWebsite(Option<usize>),
     Type(String),
     FieldKey(usize, String),
     FieldValue(usize, String),
     Multiline(usize, widget::text_editor::Action),
     FieldKind(usize, FieldKind),
+    EditCustomField(Option<usize>),
     ToggleReveal(usize),
     OpenGenerator(usize),
+    UndoGenerated(usize),
     Generator(generator::Message),
     AddField,
     AddSchemaField(String, FieldKind),
@@ -91,9 +107,13 @@ impl fmt::Debug for Message {
             Self::Icon(_) => formatter.write_str("Icon(<redacted>)"),
             Self::Name(_) => formatter.write_str("Name(<redacted>)"),
             Self::Folder(_) => formatter.write_str("Folder(<redacted>)"),
+            Self::FocusFolder(focused) => {
+                formatter.debug_tuple("FocusFolder").field(focused).finish()
+            }
             Self::SetRules(_, rules) => formatter.debug_tuple("SetRules").field(rules).finish(),
             Self::AddWebsite(_) => formatter.write_str("AddWebsite"),
             Self::RemoveWebsite(_) => formatter.write_str("RemoveWebsite"),
+            Self::FocusWebsite(slot) => formatter.debug_tuple("FocusWebsite").field(slot).finish(),
             Self::Type(value) => formatter.debug_tuple("Type").field(value).finish(),
             Self::FieldKey(index, _) => formatter
                 .debug_tuple("FieldKey")
@@ -115,11 +135,18 @@ impl fmt::Debug for Message {
                 .field(index)
                 .field(kind)
                 .finish(),
+            Self::EditCustomField(slot) => formatter
+                .debug_tuple("EditCustomField")
+                .field(slot)
+                .finish(),
             Self::ToggleReveal(index) => {
                 formatter.debug_tuple("ToggleReveal").field(index).finish()
             }
             Self::OpenGenerator(index) => {
                 formatter.debug_tuple("OpenGenerator").field(index).finish()
+            }
+            Self::UndoGenerated(index) => {
+                formatter.debug_tuple("UndoGenerated").field(index).finish()
             }
             Self::Generator(message) => formatter.debug_tuple("Generator").field(message).finish(),
             Self::AddField => formatter.write_str("AddField"),
@@ -184,7 +211,19 @@ impl State {
             icons: icons::Picker::default(),
             generator: generator::State::default(),
             generator_field: None,
+            previous_generated: None,
+            existing_folders: Vec::new(),
+            folder_focused: false,
+            focused_website: None,
+            website_focus_id: cosmic::iced::widget::Id::unique(),
+            editing_custom_field: None,
+            custom_key_focus_id: cosmic::iced::widget::Id::unique(),
         }
+    }
+
+    pub fn with_folders(mut self, folders: Vec<String>) -> Self {
+        self.existing_folders = folders;
+        self
     }
 
     pub fn hide_revealed(&mut self) {
@@ -197,7 +236,11 @@ impl State {
     }
 
     pub(super) fn can_submit(&self) -> bool {
-        !self.busy && !self.confirming && self.generator_field.is_none() && !self.icons.open
+        !self.busy
+            && !self.confirming
+            && self.generator_field.is_none()
+            && !self.icons.open
+            && (matches!(self.mode, Mode::Create) || self.dirty)
     }
 
     pub fn is_busy(&self) -> bool {
@@ -240,13 +283,25 @@ impl State {
         self.dirty |= match &message {
             Message::Name(value) => value != &self.name,
             Message::Folder(value) => value != &self.folder,
+            Message::FieldKey(index, value) => self
+                .draft
+                .fields
+                .get(*index)
+                .is_some_and(|field| &field.key != value),
+            Message::FieldValue(index, value) => self
+                .draft
+                .fields
+                .get(*index)
+                .is_some_and(|field| &field.value.value != value),
+            Message::Multiline(_, action) => action.is_edit(),
+            Message::FieldKind(index, kind) => self
+                .draft
+                .fields
+                .get(*index)
+                .is_some_and(|field| field.value.kind != *kind),
             Message::SetRules(..)
             | Message::AddWebsite(_)
             | Message::RemoveWebsite(_)
-            | Message::FieldKey(..)
-            | Message::FieldValue(..)
-            | Message::Multiline(..)
-            | Message::FieldKind(..)
             | Message::AddField
             | Message::AddSchemaField(..)
             | Message::RemoveField(_) => true,
@@ -256,6 +311,7 @@ impl State {
             Message::Icon(action) => return self.update_icon(action),
             Message::Name(value) => self.name = value,
             Message::Folder(value) => self.folder = value,
+            Message::FocusFolder(focused) => self.folder_focused = focused,
             Message::SetRules(slot, rules) => {
                 let result = self.draft.set_login_match_rules(slot, rules);
                 self.website_edit(result);
@@ -265,13 +321,23 @@ impl State {
                 self.website_edit(result);
             }
             Message::RemoveWebsite(slot) => {
+                self.focused_website = None;
                 let result = self.draft.remove_website(slot);
                 self.website_edit(result);
+            }
+            Message::FocusWebsite(slot) => {
+                self.focused_website = slot;
+                if slot.is_some() {
+                    return Outcome::IconTask(widget::text_input::focus(
+                        self.website_focus_id.clone(),
+                    ));
+                }
             }
             Message::Type(value) => match self.draft.set_type(value) {
                 Ok(true) => {
                     self.dirty = true;
                     self.generator_field = None;
+                    self.editing_custom_field = None;
                     self.revealed = initial_reveals(&self.mode, &self.draft);
                     self.multiline = self
                         .draft
@@ -289,6 +355,13 @@ impl State {
                 }
             }
             Message::FieldValue(index, value) => {
+                if self
+                    .previous_generated
+                    .as_ref()
+                    .is_some_and(|(idx, _)| *idx == index)
+                {
+                    self.previous_generated = None;
+                }
                 if let Some(field) = self.draft.fields.get(index) {
                     let format = field.format_for(&self.draft.type_id);
                     let value = format_live_input(format, &field.value.value, &value);
@@ -313,6 +386,14 @@ impl State {
                     self.multiline[index] = multiline_content(&type_id, field);
                 }
             }
+            Message::EditCustomField(slot) => {
+                self.editing_custom_field = slot;
+                if slot.is_some() {
+                    return Outcome::IconTask(widget::text_input::focus(
+                        self.custom_key_focus_id.clone(),
+                    ));
+                }
+            }
             Message::ToggleReveal(index) => {
                 if let Some(revealed) = self.revealed.get_mut(index) {
                     *revealed = !*revealed;
@@ -332,6 +413,14 @@ impl State {
                     };
                 }
             }
+            Message::UndoGenerated(index) => {
+                if let Some((saved_index, previous)) = self.previous_generated.take() {
+                    if saved_index == index {
+                        self.draft.set_field_value(index, previous);
+                        self.revealed[index] = false;
+                    }
+                }
+            }
             Message::Generator(generator::Message::Generate) => {
                 if let Some(index) = self.generator_field {
                     let type_id = self.draft.type_id.clone();
@@ -343,6 +432,10 @@ impl State {
                     {
                         match self.generator.generate() {
                             Ok(value) => {
+                                if !field.value.value.is_empty() {
+                                    self.previous_generated =
+                                        Some((index, std::mem::take(&mut field.value.value)));
+                                }
                                 field.value.value = value.into_string();
                                 self.dirty = true;
                                 self.revealed[index] = false;
@@ -361,9 +454,14 @@ impl State {
             }
             Message::Generator(message) => self.generator.update(message),
             Message::AddField => {
+                let new_index = self.draft.fields.len();
                 self.draft.fields.push(DraftField::blank());
                 self.revealed.push(false);
                 self.multiline.push(None);
+                self.editing_custom_field = Some(new_index);
+                return Outcome::IconTask(widget::text_input::focus(
+                    self.custom_key_focus_id.clone(),
+                ));
             }
             Message::AddSchemaField(key, kind) => {
                 if !self.draft.fields.iter().any(|field| field.key == key) {
@@ -383,6 +481,12 @@ impl State {
             }
             Message::RemoveField(index) => {
                 self.generator_field = None;
+                self.previous_generated = None;
+                self.editing_custom_field = match self.editing_custom_field {
+                    Some(slot) if slot == index => None,
+                    Some(slot) if slot > index => Some(slot - 1),
+                    other => other,
+                };
                 if index < self.draft.fields.len() {
                     self.draft.fields.remove(index);
                     self.revealed.remove(index);
@@ -439,27 +543,20 @@ impl State {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        self.view_wide(true)
+    }
+
+    pub fn view_wide(&self, wide: bool) -> Element<'_, Message> {
         let spacing = theme::spacing();
         if self.confirming {
-            return super::centered(
-                widget::column::with_capacity(3)
-                    .push(widget::text::title4(t("create.discardTitle")))
-                    .push(widget::text::body(t("items.discardChanges")))
-                    .push(
-                        widget::row::with_capacity(2)
-                            .push(
-                                widget::button::suggested(t("items.keepEditing"))
-                                    .on_press(Message::Cancel),
-                            )
-                            .push(
-                                widget::button::destructive(t("items.discard"))
-                                    .on_press(Message::Discard),
-                            )
-                            .spacing(spacing.space_s),
-                    )
-                    .spacing(spacing.space_s)
-                    .width(Length::Shrink),
-            );
+            return super::centered(crate::brand::confirm_danger_card(
+                t("create.discardTitle"),
+                t("items.discardChanges"),
+                t("items.keepEditing"),
+                t("items.discard"),
+                Message::Cancel,
+                Message::Discard,
+            ));
         }
         if self.icons.open {
             return self.icons_view();
@@ -472,48 +569,59 @@ impl State {
             .iter()
             .position(|type_id| *type_id == self.draft.type_id);
 
-        let heading = match self.mode {
-            Mode::Create => {
-                let action_key = format!("create.actions.{}", self.draft.type_id);
-                if has(&action_key) {
-                    t(&action_key)
-                } else {
-                    t("create.itemHeader")
-                }
-            }
-            Mode::Edit(_) => t("create.itemEditHeader"),
-        };
-        let header_row = widget::row::with_capacity(3)
-            .push(self.icon_button())
-            .push(widget::container(widget::text::title4(heading)).width(Length::Fill))
-            .push(widget::dropdown(type_labels, selected_type, move |index| {
-                Message::Type(type_ids[index].to_string())
-            }))
-            .spacing(spacing.space_s)
-            .align_y(Alignment::Center);
+        let mut save = widget::button::suggested(if self.busy {
+            t("common.loading")
+        } else {
+            t("common.save")
+        });
+        if self.can_submit() {
+            save = save.on_press(Message::Submit);
+        }
+        let mut cancel = widget::button::text(t("common.cancel")).class(crate::brand::row(false));
+        if !self.busy {
+            cancel = cancel.on_press(Message::Cancel);
+        }
 
         let name_placeholder = if self.draft.type_id == "card" && has("placeholders.card_name") {
             t("placeholders.card_name")
         } else {
             t("create.itemTitlePlaceholder")
         };
-        let name_block = widget::column::with_capacity(2)
-            .push(widget::text::caption(t("create.itemTitle")))
-            .push(
-                widget::text_input::text_input(name_placeholder, &self.name)
-                    .id(self.name_id.clone())
-                    .on_input(Message::Name)
-                    .width(Length::Fill),
+        let title_input = widget::text_input::text_input(name_placeholder, &self.name)
+            .id(self.name_id.clone())
+            .on_input(Message::Name)
+            .size(20)
+            .padding([5, 8])
+            .style(crate::brand::title_input())
+            .width(Length::Fill);
+        let subtitle: Element<'_, Message> = match self.mode {
+            Mode::Create => {
+                widget::container(widget::dropdown(type_labels, selected_type, move |index| {
+                    Message::Type(type_ids[index].to_string())
+                }))
+                .padding([0, 8])
+                .into()
+            }
+            Mode::Edit(_) => widget::container(
+                widget::text::caption(type_label(&self.draft.type_id))
+                    .class(crate::brand::field_label()),
             )
-            .spacing(spacing.space_xxs)
+            .padding([0, 8])
+            .into(),
+        };
+        let title_block = widget::column::with_capacity(2)
+            .push(title_input)
+            .push(subtitle)
+            .spacing(2)
             .width(Length::Fill);
 
-        let mut form = widget::column::with_capacity(self.draft.fields.len() + 10)
-            .push(header_row)
-            .push(name_block)
-            .spacing(spacing.space_s)
-            .width(Length::Fill)
-            .max_width(super::DETAIL_CONTENT_MAX);
+        let header_row = widget::row::with_capacity(4)
+            .push(self.icon_button())
+            .push(title_block)
+            .push(cancel)
+            .push(save)
+            .spacing(spacing.space_xs)
+            .align_y(Alignment::Center);
 
         let websites = (self.draft.type_id == "login").then(|| self.draft.login_websites());
         let mut managed_website_fields = vec![false; self.draft.fields.len()];
@@ -530,6 +638,24 @@ impl State {
             i32::from(today.year()),
             u32::try_from(today.month()).expect("positive calendar month"),
         );
+
+        fn push_row<'a>(
+            col: widget::Column<'a, Message, cosmic::Theme, cosmic::Renderer>,
+            has_rows: &mut bool,
+            row: Element<'a, Message>,
+        ) -> widget::Column<'a, Message, cosmic::Theme, cosmic::Renderer> {
+            let col = if *has_rows {
+                col.push(widget::divider::horizontal::default())
+            } else {
+                col
+            };
+            *has_rows = true;
+            col.push(row)
+        }
+
+        let mut fields_card =
+            widget::column::with_capacity(self.draft.fields.len() * 2 + 4).width(Length::Fill);
+        let mut has_card_rows = false;
 
         let mut index = 0;
         while index < self.draft.fields.len() {
@@ -557,6 +683,12 @@ impl State {
                             self.revealed[index],
                             self.multiline[index].as_ref(),
                             now_year_month,
+                            self.previous_generated
+                                .as_ref()
+                                .is_some_and(|(idx, _)| *idx == index),
+                            false,
+                            self.editing_custom_field == Some(index),
+                            &self.custom_key_focus_id,
                         ))
                         .width(Length::FillPortion(1)),
                     )
@@ -568,108 +700,228 @@ impl State {
                             self.revealed[index + 1],
                             self.multiline[index + 1].as_ref(),
                             now_year_month,
+                            self.previous_generated
+                                .as_ref()
+                                .is_some_and(|(idx, _)| *idx == index + 1),
+                            false,
+                            self.editing_custom_field == Some(index + 1),
+                            &self.custom_key_focus_id,
                         ))
                         .width(Length::FillPortion(1)),
                     )
-                    .spacing(spacing.space_s);
-                form = form.push(paired);
+                    .spacing(spacing.space_xs);
+                fields_card = push_row(fields_card, &mut has_card_rows, paired.into());
                 index += 2;
                 continue;
             }
-            form = form.push(field_row(
-                index,
-                &self.draft.type_id,
-                field,
-                self.revealed[index],
-                self.multiline[index].as_ref(),
-                now_year_month,
-            ));
+            fields_card = push_row(
+                fields_card,
+                &mut has_card_rows,
+                field_row(
+                    index,
+                    &self.draft.type_id,
+                    field,
+                    self.revealed[index],
+                    self.multiline[index].as_ref(),
+                    now_year_month,
+                    self.previous_generated
+                        .as_ref()
+                        .is_some_and(|(idx, _)| *idx == index),
+                    wide,
+                    self.editing_custom_field == Some(index),
+                    &self.custom_key_focus_id,
+                ),
+            );
             if self.generator_field == Some(index) {
-                form = form.push(self.generator.view().map(Message::Generator));
+                fields_card = fields_card.push(
+                    widget::container(self.generator.view().map(Message::Generator))
+                        .padding([8, 16])
+                        .width(Length::Fill),
+                );
             }
             index += 1;
         }
 
-        let mut add_controls = widget::row::with_capacity(4)
-            .spacing(spacing.space_xs)
-            .align_y(Alignment::Center);
+        let has_websites = websites.is_some();
+        if let Some(result) = websites {
+            match result {
+                Ok(sites) if !sites.is_empty() => {
+                    fields_card = push_row(
+                        fields_card,
+                        &mut has_card_rows,
+                        self.websites_section(sites, wide),
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    fields_card = push_row(
+                        fields_card,
+                        &mut has_card_rows,
+                        widget::container(widget::text::caption(t(error.translation_key())))
+                            .padding([8, 16])
+                            .width(Length::Fill)
+                            .into(),
+                    );
+                }
+            }
+        }
+
+        let mut field_menu_items = Vec::with_capacity(6);
         if let Some(schema) = field_schemas().get(&self.draft.type_id) {
             for def in schema.main.iter().chain(schema.advanced.iter()) {
-                if (websites.is_some() && matches!(def.key.as_str(), "url" | "match_rules"))
+                if (has_websites && matches!(def.key.as_str(), "url" | "match_rules"))
                     || self.draft.fields.iter().any(|field| field.key == def.key)
                 {
                     continue;
                 }
-                add_controls = add_controls.push(
-                    widget::button::standard(format!("+ {}", t(&def.label)))
-                        .on_press(Message::AddSchemaField(def.key.clone(), def.kind)),
-                );
+                field_menu_items.push(menu_entry(
+                    t(&def.label),
+                    Message::AddSchemaField(def.key.clone(), def.kind),
+                ));
             }
         }
-        add_controls = add_controls
-            .push(widget::button::standard(t("create.addField")).on_press(Message::AddField));
+        if !field_menu_items.is_empty() {
+            field_menu_items.push(menu_divider());
+        }
+        field_menu_items.push(menu_entry(t("create.addField"), Message::AddField));
+        let add_field_menu: Element<'_, Message> =
+            widget::menu::bar(vec![widget::menu::Tree::with_children(
+                menu_trigger_label(format!("+ {}", t("create.addFieldMenu"))),
+                field_menu_items,
+            )])
+            .item_width(widget::menu::ItemWidth::Uniform(210))
+            .item_height(widget::menu::ItemHeight::Dynamic(34))
+            .into();
 
-        let organization_section = widget::column::with_capacity(2)
-            .push(widget::text::caption(t("create.itemFolder")))
-            .push(
-                widget::text_input::text_input(t("create.itemFolderPlaceholder"), &self.folder)
-                    .on_input(Message::Folder)
+        let mut add_bar = widget::row::with_capacity(2)
+            .spacing(spacing.space_s)
+            .align_y(Alignment::Center);
+        if has_websites {
+            add_bar = add_bar.push(self.website_add_menu());
+        }
+        add_bar = add_bar.push(add_field_menu);
+
+        let folder_label = widget::row::with_capacity(2)
+            .push(widget::icon::from_name("folder-symbolic").size(15).icon())
+            .push(widget::text::caption(t("create.itemFolder")).class(crate::brand::field_label()))
+            .spacing(6)
+            .align_y(Alignment::Center);
+        let folder_field: Element<'_, Message> = if !self.existing_folders.is_empty() {
+            let trimmed = self.folder.trim();
+            let mut items = Vec::with_capacity(self.existing_folders.len() + 1);
+            items.push(menu_check_entry(
+                t("nav.noFolder"),
+                trimmed.is_empty(),
+                Message::Folder(String::new()),
+            ));
+            for path in &self.existing_folders {
+                items.push(menu_check_entry(
+                    path.clone(),
+                    trimmed == path,
+                    Message::Folder(path.clone()),
+                ));
+            }
+            let picker_root: Element<'_, Message> = widget::button::custom(
+                widget::icon::from_name("pan-down-symbolic").size(12).icon(),
+            )
+            .class(crate::brand::row(false))
+            .padding([5, 7])
+            .into();
+            let picker: Element<'_, Message> =
+                widget::menu::bar(vec![widget::menu::Tree::with_children(picker_root, items)])
+                    .item_width(widget::menu::ItemWidth::Uniform(220))
+                    .item_height(widget::menu::ItemHeight::Dynamic(34))
+                    .into();
+            let input = widget::text_input::text_input(t("nav.noFolder"), &self.folder)
+                .style(crate::brand::frameless_input())
+                .padding([4, 6])
+                .on_input(Message::Folder)
+                .on_focus(Message::FocusFolder(true))
+                .on_unfocus(Message::FocusFolder(false))
+                .width(Length::Fill);
+            widget::container(
+                widget::row::with_capacity(2)
+                    .push(input)
+                    .push(picker)
+                    .spacing(spacing.space_xxs)
+                    .align_y(Alignment::Center)
                     .width(Length::Fill),
             )
-            .spacing(spacing.space_xxs)
-            .width(Length::Fill);
+            .padding([0, 2])
+            .height(Length::Fixed(FIELD_HEIGHT))
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .class(theme::Container::custom(crate::brand::field_well(
+                self.folder_focused,
+            )))
+            .into()
+        } else {
+            widget::text_input::text_input(t("create.itemFolderPlaceholder"), &self.folder)
+                .style(crate::brand::inline_input())
+                .padding([7, 8])
+                .on_input(Message::Folder)
+                .width(Length::Fill)
+                .into()
+        };
+        let organization_section: Element<'_, Message> = if wide {
+            let row = widget::row::with_capacity(3)
+                .push(folder_label.width(Length::Fixed(LABEL_WIDTH)))
+                .push(folder_field)
+                .push(widget::Space::new().width(Length::Fixed(TRAILING_WIDTH)))
+                .spacing(spacing.space_xs)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+            widget::container(row)
+                .padding([8, 16])
+                .width(Length::Fill)
+                .into()
+        } else {
+            widget::container(
+                widget::column::with_capacity(2)
+                    .push(folder_label)
+                    .push(folder_field)
+                    .spacing(spacing.space_xxs)
+                    .width(Length::Fill),
+            )
+            .padding([10, 16])
+            .width(Length::Fill)
+            .into()
+        };
 
-        form = form
-            .push(add_controls)
-            .push(widget::divider::horizontal::default())
-            .push(organization_section)
-            .push(widget::divider::horizontal::default());
-        if let Some(result) = websites {
-            match result {
-                Ok(sites) => form = form.push(self.websites_view(sites)),
-                Err(error) => form = form.push(widget::text::caption(t(error.translation_key()))),
-            }
+        fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+            widget::container(content)
+                .padding(1)
+                .width(Length::Fill)
+                .class(theme::Container::custom(crate::brand::surface))
+                .into()
         }
 
+        let form = widget::column::with_capacity(3)
+            .push(panel(fields_card))
+            .push(add_bar)
+            .push(panel(organization_section))
+            .spacing(spacing.space_s)
+            .width(Length::Fill)
+            .max_width(EDITOR_CONTENT_MAX);
+
         let mut layout = widget::column::with_capacity(4)
+            .push(widget::container(header_row).padding(cosmic::iced::Padding::ZERO.right(12)))
+            .spacing(spacing.space_s)
+            .width(Length::Fill)
+            .max_width(EDITOR_CONTENT_MAX);
+        if let Some(error) = self.error.as_ref() {
+            layout = layout.push(
+                widget::container(widget::text::caption(error.clone()))
+                    .padding(cosmic::iced::Padding::ZERO.right(12)),
+            );
+        }
+
+        layout
             .push(
                 widget::scrollable(
                     widget::container(form).padding(cosmic::iced::Padding::ZERO.right(12)),
                 )
                 .height(Length::Fill),
-            )
-            .push(widget::divider::horizontal::default())
-            .spacing(spacing.space_s)
-            .width(Length::Fill)
-            .max_width(super::DETAIL_CONTENT_MAX);
-        if let Some(error) = self.error.as_ref() {
-            layout = layout.push(widget::text::caption(error.clone()));
-        }
-
-        let mut save = widget::button::suggested(if self.busy {
-            t("common.loading")
-        } else {
-            t("common.save")
-        });
-        if self.can_submit() {
-            save = save.on_press(Message::Submit);
-        }
-        let mut cancel = widget::button::standard(t("common.cancel"));
-        if !self.busy {
-            cancel = cancel.on_press(Message::Cancel);
-        }
-
-        layout
-            .push(
-                widget::container(
-                    widget::row::with_capacity(2)
-                        .push(cancel)
-                        .push(save)
-                        .spacing(spacing.space_s)
-                        .align_y(Alignment::Center),
-                )
-                .width(Length::Fill)
-                .align_x(Alignment::End),
             )
             .into()
     }

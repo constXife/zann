@@ -253,12 +253,7 @@ impl State {
         let spacing = theme::spacing();
         let display_title = zann_ui_core::item::display_item_title(&self.title);
         let title_widget: Element<'_, Message> = if display_title != self.title {
-            widget::tooltip(
-                widget::text::caption(display_title),
-                widget::text::body(self.title.clone()),
-                widget::tooltip::Position::Bottom,
-            )
-            .into()
+            crate::brand::tooltip(widget::text::caption(display_title), self.title.clone())
         } else {
             widget::text::caption(display_title).into()
         };

@@ -113,3 +113,55 @@ test('all-sites button requests only the optional HTTPS scope and reflects denia
   assert.deepEqual([...origins], [exact]);
   assert.equal(button.dataset.enabled, 'false');
 });
+
+test('browser autofill toggle requests optional privacy permission and controls passwordSavingEnabled', async t => {
+  const elements = new Map();
+  const document = { getElementById(id) {
+    if (!elements.has(id)) elements.set(id, { dataset: {}, addEventListener(type, fn) { this[type] = fn; } });
+    return elements.get(id);
+  } };
+  const perms = new Set();
+  let setting = { value: true, levelOfControl: 'controllable_by_this_extension' };
+  let approve = false;
+  const chrome = {
+    tabs: { query: async () => [{ url: 'https://example.test/login' }] },
+    permissions: {
+      getAll: async () => ({ origins: [], permissions: [...perms] }),
+      request: async permission => {
+        if (approve && permission.permissions) permission.permissions.forEach(p => perms.add(p));
+        return approve;
+      },
+      remove: async permission => {
+        if (permission.permissions) permission.permissions.forEach(p => perms.delete(p));
+        return true;
+      },
+      onAdded: { addListener() {} }, onRemoved: { addListener() {} }
+    },
+    privacy: {
+      services: {
+        passwordSavingEnabled: {
+          get: async () => setting,
+          set: async ({ value }) => { setting = { value, levelOfControl: 'controlled_by_this_extension' }; },
+          clear: async () => { setting = { value: true, levelOfControl: 'controllable_by_this_extension' }; }
+        }
+      }
+    }
+  };
+  globalThis.document = document;
+  t.after(() => { delete globalThis.document; });
+  const { siteSettings } = await import('../src/site-settings.js');
+  await siteSettings(chrome);
+  const button = elements.get('browser-autofill-toggle');
+  assert.equal(button.dataset.enabled, 'false');
+  await button.click({ isTrusted: true });
+  assert.equal(button.dataset.enabled, 'false');
+  assert.equal(setting.value, true);
+  approve = true;
+  await button.click({ isTrusted: true });
+  assert.equal(button.dataset.enabled, 'true');
+  assert.equal(setting.value, false);
+  await button.click({ isTrusted: true });
+  assert.equal(button.dataset.enabled, 'false');
+  assert.equal(setting.value, true);
+  assert.equal(perms.has('privacy'), false);
+});

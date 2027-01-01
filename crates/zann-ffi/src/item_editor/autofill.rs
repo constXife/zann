@@ -1,7 +1,15 @@
-use zann_ui_core::item_editor::{MatchMode, MatchRules};
+use zann_ui_core::item_editor::{
+    website_autofill_blocked_http as core_website_autofill_blocked_http, MatchMode, MatchRules,
+};
 
 use super::ItemDraftFfi;
 use crate::CoreResult;
+
+/// True when the URL parses as plain HTTP, which autofill policy refuses.
+#[uniffi::export]
+pub fn website_autofill_blocked_http(url: String) -> bool {
+    core_website_autofill_blocked_http(&url)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum MatchModeFfi {
@@ -62,6 +70,7 @@ pub struct LoginWebsiteFfi {
     pub rules_index: Option<u64>,
     pub mode: MatchModeFfi,
     pub pattern: String,
+    pub http_autofill_blocked: bool,
 }
 
 impl std::fmt::Debug for LoginWebsiteFfi {
@@ -86,6 +95,8 @@ impl ItemDraftFfi {
                     rules_index: site.rules_index.map(|i| i as u64),
                     mode: site.rules.mode().into(),
                     pattern: site.rules.pattern().into(),
+                    http_autofill_blocked: site.rules.mode() != MatchMode::Never
+                        && core_website_autofill_blocked_http(&site.url.value),
                 })
                 .collect(),
         ))
@@ -118,5 +129,41 @@ impl ItemDraftFfi {
             .lock()
             .expect("lock poisoned")
             .set_login_match_rules(slot as usize, MatchRules::with_mode(mode.into(), pattern))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_websites_project_http_autofill_block_state() {
+        assert!(website_autofill_blocked_http("http://example.com".into()));
+        assert!(!website_autofill_blocked_http("https://example.com".into()));
+
+        let draft = ItemDraftFfi::create("login".into()).unwrap();
+        let sites = draft.login_websites().unwrap().unwrap();
+        let url_index = sites[0].url_index;
+        draft
+            .set_field_value(url_index, "http://legacy.internal/login".into())
+            .unwrap();
+
+        let sites = draft.login_websites().unwrap().unwrap();
+        assert!(sites[0].http_autofill_blocked);
+
+        draft
+            .set_login_match_rules(0, MatchModeFfi::Never, String::new())
+            .unwrap();
+        let sites = draft.login_websites().unwrap().unwrap();
+        assert!(!sites[0].http_autofill_blocked);
+
+        draft
+            .set_login_match_rules(0, MatchModeFfi::Host, String::new())
+            .unwrap();
+        draft
+            .set_field_value(url_index, "https://legacy.internal/login".into())
+            .unwrap();
+        let sites = draft.login_websites().unwrap().unwrap();
+        assert!(!sites[0].http_autofill_blocked);
     }
 }

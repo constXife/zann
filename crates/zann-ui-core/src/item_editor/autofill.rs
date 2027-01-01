@@ -3,6 +3,16 @@ use super::{DraftError, DraftField, FieldKind, FieldValue, ItemDraft};
 use zann_autofill::{check_regex_budget, login_websites, website_keys, SiteUrl};
 pub use zann_autofill::{MatchMode, MatchRules, Website, MATCH_RULES_KEY};
 
+/// True when the URL parses as plain HTTP, which autofill policy refuses.
+pub fn website_autofill_blocked_http(url: &str) -> bool {
+    zann_autofill::SiteUrl::parse(url).is_ok_and(|parsed| {
+        matches!(
+            zann_autofill::authorize_credential_context(&parsed, &parsed),
+            Err(zann_autofill::FillDenied::InsecureTransport)
+        )
+    })
+}
+
 impl ItemDraft {
     pub fn login_websites(&self) -> Result<Vec<Website<'_>>, DraftError> {
         if self.type_id != "login" {

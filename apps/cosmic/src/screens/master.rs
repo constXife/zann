@@ -2,7 +2,7 @@
 mod account_access;
 mod view;
 
-use cosmic::iced::Task;
+use cosmic::iced::{event, keyboard, Event, Subscription, Task};
 
 use crate::backend::local::{self, ItemsPage};
 use crate::backend::off_thread;
@@ -11,10 +11,23 @@ use crate::session::Session;
 use zann_client::app::local::RememberedUnlock;
 
 pub use zann_flows::unlock::Phase as Mode;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Activity {
+    /// Waiting for password entry or confirmation.
+    Password,
+    /// Verifying the entered password or enrolling an account key.
+    CheckingPassword,
+    /// Waiting for a hardware security key touch (or keystore unlock).
+    WaitingKey,
+    /// The hardware key or remembered unlock failed / timed out.
+    KeyFailed,
+}
+
 pub struct State {
     operations: zann_flows::unlock::Operations,
     startup: bool,
-    platform_prompt: bool,
+    activity: Activity,
     mode: Mode,
     connected_keys: Option<bool>,
     passkey: Option<account_access::PendingPasskey>,
@@ -29,8 +42,9 @@ pub struct State {
     password: String,
     password_id: cosmic::iced::widget::Id,
     confirmation_id: cosmic::iced::widget::Id,
+    password_focused: bool,
+    confirmation_focused: bool,
     hidden: bool,
-    busy: bool,
     error: Option<String>,
     /// Something that happened before this screen appeared and the user needs
     /// to know about — a snapshot restore, above all, which can change which
@@ -53,8 +67,12 @@ pub enum Message {
     /// Unlock with the remembered source instead of the password. Waits on a
     /// touch when that source is a hardware key.
     UseRemembered,
+    /// Cancel any in-flight hardware-key wait and switch to password entry.
+    SwitchToPassword,
     PasswordInput(String),
     ConfirmationInput(String),
+    PasswordFocused(bool),
+    ConfirmationFocused(bool),
     ToggleVisibility,
     Submit,
     PasswordSubmitted,
@@ -92,7 +110,7 @@ impl State {
             ),
             mode,
             startup: false,
-            platform_prompt: false,
+            activity: Activity::Password,
             connected_keys: None,
             passkey: None,
             passkey_repair: false,
@@ -104,8 +122,9 @@ impl State {
             password: String::new(),
             password_id: cosmic::iced::widget::Id::unique(),
             confirmation_id: cosmic::iced::widget::Id::unique(),
+            password_focused: false,
+            confirmation_focused: false,
             hidden: true,
-            busy: false,
             error: None,
             notice: None,
             sync_after,
@@ -116,9 +135,23 @@ impl State {
         self.startup = true;
         self
     }
+
     pub fn platform_prompt_pending(&self) -> bool {
-        self.busy && self.platform_prompt
+        self.activity == Activity::WaitingKey
     }
+
+    pub fn is_waiting_key(&self) -> bool {
+        self.activity == Activity::WaitingKey
+    }
+
+    pub fn is_key_failed(&self) -> bool {
+        self.activity == Activity::KeyFailed
+    }
+
+    pub fn is_checking_password(&self) -> bool {
+        self.activity == Activity::CheckingPassword
+    }
+
     pub fn current_operation(&self) -> Option<zann_flows::OperationId> {
         self.operations.active()
     }
@@ -127,6 +160,7 @@ impl State {
         self.select_after = Some(id);
         self
     }
+
     pub fn with_account_label(mut self, label: String) -> Self {
         self.account_label = Some(label);
         self
@@ -141,8 +175,23 @@ impl State {
         cosmic::widget::text_input::focus(self.password_id.clone())
     }
 
+    pub fn subscription(&self) -> Subscription<Message> {
+        if matches!(self.activity, Activity::WaitingKey | Activity::KeyFailed) {
+            event::listen_with(|event, _, _| match event {
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    repeat: false,
+                    ..
+                }) => Some(Message::SwitchToPassword),
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        }
+    }
+
     pub fn can_submit(&self) -> bool {
-        !self.busy
+        self.activity == Activity::Password
             && !self.passkey_repair
             && !self.password.is_empty()
             && (!self.creating()
@@ -150,6 +199,23 @@ impl State {
                     && zann_ui_core::password::password_feedback(&self.password)
                         .validation_key
                         .is_none()))
+    }
+
+    fn is_busy(&self) -> bool {
+        matches!(
+            self.activity,
+            Activity::CheckingPassword | Activity::WaitingKey
+        )
+    }
+
+    fn can_use_remembered(&self) -> bool {
+        self.mode == Mode::Unlock && self.remembered.as_ref().is_some_and(|state| state.armed)
+    }
+
+    fn is_hardware_key_source(&self) -> bool {
+        self.remembered
+            .as_ref()
+            .is_some_and(|state| state.armed && state.source == "hardware_key")
     }
 
     fn passwords_mismatch(&self) -> bool {
@@ -167,12 +233,23 @@ impl State {
         self
     }
 
+    /// Invalidate an in-flight hardware-key unlock both in UI operation routing
+    /// and in `LocalVault`'s context generation so a late touch cannot open the
+    /// vault behind the user's back.
+    fn cancel_waiting_key(&mut self, session: &Session) {
+        if self.activity == Activity::WaitingKey {
+            self.operations.cancel();
+            let _ = session.facade().lock();
+        }
+    }
+
     pub fn update(&mut self, message: Message, session: &Session) -> Outcome {
         match message {
-            Message::UseEncryptionPassword if !self.busy => {
+            Message::UseEncryptionPassword if !self.is_busy() => {
                 self.passkey = None;
                 self.passkey_repair = false;
                 self.notice = None;
+                self.activity = Activity::Password;
                 match session.facade().app_status() {
                     Ok(status) if status.initialized && !status.locked => {
                         return self.update(Message::UseUnlocked, session)
@@ -192,31 +269,54 @@ impl State {
                     self.mode,
                 );
                 self.startup = false;
-                if automatic && !self.busy {
+                if automatic && self.activity == Activity::Password {
                     return self.unlock_remembered(session);
                 }
             }
 
-            Message::Recovery if !self.busy => return Outcome::Recovery,
+            Message::SwitchToPassword => {
+                if matches!(self.activity, Activity::WaitingKey | Activity::KeyFailed) {
+                    self.cancel_waiting_key(session);
+                    self.activity = Activity::Password;
+                    self.error = None;
+                    return Outcome::Task(self.focus_password());
+                }
+            }
+
+            Message::Recovery if self.activity != Activity::CheckingPassword => {
+                self.cancel_waiting_key(session);
+                self.activity = Activity::Password;
+                return Outcome::Recovery;
+            }
             Message::Recovery => {}
             Message::UseRemembered => return self.unlock_remembered(session),
 
-            Message::PasswordInput(value) if !self.busy => self.password = value,
-            Message::ConfirmationInput(value) if !self.busy => self.confirmation = value,
+            Message::PasswordInput(value) if self.activity == Activity::Password => {
+                self.password = value;
+            }
+            Message::ConfirmationInput(value) if self.activity == Activity::Password => {
+                self.confirmation = value;
+            }
             Message::PasswordInput(_) | Message::ConfirmationInput(_) => {}
 
+            Message::PasswordFocused(focused) => self.password_focused = focused,
+            Message::ConfirmationFocused(focused) => self.confirmation_focused = focused,
             Message::ToggleVisibility => self.hidden = !self.hidden,
 
-            Message::FocusPassword => return Outcome::Task(self.focus_password()),
-            Message::PasswordSubmitted if self.creating() => {
+            Message::FocusPassword if self.activity == Activity::Password => {
+                return Outcome::Task(self.focus_password());
+            }
+            Message::FocusPassword => {}
+            Message::PasswordSubmitted
+                if self.creating() && self.activity == Activity::Password =>
+            {
                 return Outcome::Task(cosmic::widget::text_input::focus(
                     self.confirmation_id.clone(),
                 ));
             }
             Message::Submit | Message::UseUnlocked | Message::PasswordSubmitted => {
-                self.platform_prompt = false;
                 let use_unlocked = matches!(message, Message::UseUnlocked);
-                if self.busy || self.passkey_repair || (!use_unlocked && !self.can_submit()) {
+                if self.is_busy() || self.passkey_repair || (!use_unlocked && !self.can_submit()) {
                     return Outcome::None;
                 }
                 let Some(id) = self.operations.begin() else {
@@ -230,7 +330,7 @@ impl State {
                 let passkey = self.passkey.clone();
                 let mode = self.mode;
                 let passkey_login = self.passkey_login;
-                self.busy = true;
+                self.activity = Activity::CheckingPassword;
                 self.error = None;
                 return Outcome::Task(cosmic::task::future(async move {
                     Message::Opened(
@@ -285,7 +385,7 @@ impl State {
                 if !self.operations.finish(id) {
                     return Outcome::None;
                 }
-                self.busy = false;
+                self.activity = Activity::Password;
                 return Outcome::Opened {
                     page,
                     sync_after: self.sync_after.take(),
@@ -296,11 +396,12 @@ impl State {
                 if !self.operations.finish(id) {
                     return Outcome::None;
                 }
-                self.busy = false;
+                self.activity = Activity::Password;
                 if let zann_flows::unlock::Route::Password(phase) =
                     zann_flows::unlock::after_device_unlock(false, self.connected_keys)
                 {
                     self.mode = phase;
+                    return Outcome::Task(self.focus_password());
                 } else {
                     return Outcome::Recovery;
                 }
@@ -310,10 +411,15 @@ impl State {
                 if !self.operations.finish(id) {
                     return Outcome::None;
                 }
-                self.busy = false;
-                self.error = Some(err);
-                if self.passkey.as_ref().is_some_and(account_access::failed) {
-                    self.passkey_repair = true;
+                if self.activity == Activity::WaitingKey {
+                    self.activity = Activity::KeyFailed;
+                    self.error = None;
+                } else {
+                    self.activity = Activity::Password;
+                    self.error = Some(err);
+                    if self.passkey.as_ref().is_some_and(account_access::failed) {
+                        self.passkey_repair = true;
+                    }
                 }
             }
         }
@@ -321,22 +427,22 @@ impl State {
     }
 
     /// Open the vault with whatever this device remembers. Blocks the worker
-    /// thread on a touch when the source is a hardware key, which is why the
-    /// screen reports itself busy for the whole call.
+    /// thread on a touch when the source is a hardware key; cancellation
+    /// invalidates the operation and advances the vault generation.
     fn unlock_remembered(&mut self, session: &Session) -> Outcome {
-        if self.busy || self.passkey_repair {
+        if self.is_busy() || self.passkey_repair {
             return Outcome::None;
         }
         let Some(id) = self.operations.begin() else {
             return Outcome::None;
         };
-        self.platform_prompt = true;
         let facade = session.facade();
         let storage = self.sync_after.clone();
         let passkey_login = self.passkey_login;
         let selected = self.select_after.clone();
         let passkey = self.passkey.clone();
-        self.busy = true;
+        self.activity = Activity::WaitingKey;
+        self.password_focused = false;
         self.error = None;
         Outcome::Task(cosmic::task::future(async move {
             Message::Opened(

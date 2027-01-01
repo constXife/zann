@@ -11,6 +11,15 @@ fn entry(label: String, message: Message) -> Tree<Message> {
     Tree::new(button)
 }
 
+fn danger_entry(label: String, message: Message) -> Tree<Message> {
+    let button: Element<'static, Message> =
+        menu::menu_button(vec![widget::text::body(label).into()])
+            .class(brand::danger())
+            .on_press(message)
+            .into();
+    Tree::new(button)
+}
+
 fn actions(deleted: bool) -> &'static [TrashKind] {
     if deleted {
         &[TrashKind::Restore, TrashKind::Purge]
@@ -33,6 +42,34 @@ impl State {
             .item_height(menu::ItemHeight::Dynamic(36))
             .into()
     }
+
+    pub(super) fn card_menu(&self) -> Option<Element<'static, Message>> {
+        if self.in_trash() || !self.detail_ready() {
+            return None;
+        }
+        let mut items = Vec::with_capacity(2);
+        if self.can_edit() {
+            items.push(entry(t("items.historyOpen"), Message::OpenHistory));
+        }
+        if self.can_change_trash() {
+            items.push(danger_entry(
+                t(TrashKind::Move.key()),
+                Message::Trash(TrashKind::Move, None),
+            ));
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let root: Element<'static, Message> =
+            widget::button::icon(widget::icon::from_name("view-more-horizontal-symbolic")).into();
+        Some(
+            menu::bar(vec![Tree::with_children(root, items)])
+                .item_width(menu::ItemWidth::Uniform(200))
+                .item_height(menu::ItemHeight::Dynamic(36))
+                .into(),
+        )
+    }
+
     pub(super) fn row_menu(&self, row: &ItemSummary) -> Option<Vec<Tree<Message>>> {
         if !self.can_focus_search() {
             return None;
@@ -40,10 +77,12 @@ impl State {
         let mut menu = vec![entry(t("items.selectAll"), Message::SelectAll)];
         if self.can_change_trash() {
             for kind in actions(row.deleted) {
-                menu.push(entry(
-                    t(kind.key()),
-                    Message::Trash(*kind, Some((row.id.clone(), row.revision.clone()))),
-                ));
+                let message = Message::Trash(*kind, Some((row.id.clone(), row.revision.clone())));
+                menu.push(if *kind == TrashKind::Restore {
+                    entry(t(kind.key()), message)
+                } else {
+                    danger_entry(t(kind.key()), message)
+                });
             }
         }
         Some(menu)
@@ -62,12 +101,14 @@ impl State {
             } else if !self.batch.rows.is_empty() {
                 buttons.push(
                     widget::button::standard(label)
-                        .leading_icon(widget::icon::from_name("user-trash-symbolic"))
+                        .leading_icon(widget::icon::from_name("edit-delete-symbolic"))
+                        .class(brand::danger())
                         .on_press_maybe(action),
                 )
             } else {
                 buttons.push(
-                    widget::button::icon(widget::icon::from_name("user-trash-symbolic"))
+                    widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
+                        .class(brand::danger())
                         .tooltip(format!("{label} · Del"))
                         .on_press_maybe(action),
                 )
@@ -89,27 +130,21 @@ impl State {
             }
             return Some(crate::screens::centered(column));
         }
+        if let Some(prompt) = &self.trash.prompt {
+            return Some(crate::screens::centered(brand::confirm_danger_card(
+                t(prompt.kind.key()),
+                prompt.text.clone(),
+                t("common.cancel"),
+                t(prompt.kind.key()),
+                Message::CancelTrash,
+                Message::ConfirmTrash,
+            )));
+        }
         let mut content = widget::column::with_capacity(3)
             .spacing(16)
             .max_width(480)
             .padding(20);
-        if let Some(prompt) = &self.trash.prompt {
-            content = content
-                .push(widget::text::title4(t(prompt.kind.key())))
-                .push(widget::text::body(prompt.text.clone()))
-                .push(
-                    widget::row::with_capacity(2)
-                        .spacing(12)
-                        .push(
-                            widget::button::standard(t("common.cancel"))
-                                .on_press(Message::CancelTrash),
-                        )
-                        .push(
-                            widget::button::destructive(t(prompt.kind.key()))
-                                .on_press(Message::ConfirmTrash),
-                        ),
-                );
-        } else if !self.batch.rows.is_empty() {
+        if !self.batch.rows.is_empty() {
             content = content
                 .push(widget::text::title4(t_args(
                     "items.selectionCount",

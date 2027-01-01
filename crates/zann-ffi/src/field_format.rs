@@ -190,3 +190,54 @@ pub fn validate_field_value(
     validate_field(format.into(), &value, (now_year, now_month))
         .map(|warning| warning.translation_key().to_string())
 }
+
+/// Display split of an HTTP(S) URL so non-Rust shells highlight the host and
+/// warn on plain `http://` using the exact same rules as `zann-ui-core`.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UrlPartsFfi {
+    pub scheme: String,
+    pub is_http: bool,
+    pub host_and_port: String,
+    pub tail: String,
+}
+
+impl std::fmt::Debug for UrlPartsFfi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UrlPartsFfi(<redacted>)")
+    }
+}
+
+/// Splits an HTTP(S) URL into scheme, host(+non-default port), and trailing path.
+#[uniffi::export]
+pub fn split_url_parts(url: String) -> Option<UrlPartsFfi> {
+    let parts = zann_ui_core::field_format::split_url_parts(&url)?;
+    Some(UrlPartsFfi {
+        scheme: parts.scheme.to_owned(),
+        is_http: parts.is_http,
+        host_and_port: parts.host_and_port.to_owned(),
+        tail: parts.tail.to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_url_parts_projects_scheme_host_and_redacts_debug() {
+        let https = split_url_parts("https://ibank.bog.ge:443/login".into()).unwrap();
+        assert_eq!(https.scheme, "https://");
+        assert!(!https.is_http);
+        assert_eq!(https.host_and_port, "ibank.bog.ge");
+        assert_eq!(https.tail, ":443/login");
+        assert!(!format!("{https:?}").contains("ibank.bog.ge"));
+
+        let http = split_url_parts("http://internal.local:8080/app".into()).unwrap();
+        assert_eq!(http.scheme, "http://");
+        assert!(http.is_http);
+        assert_eq!(http.host_and_port, "internal.local:8080");
+        assert_eq!(http.tail, "/app");
+
+        assert!(split_url_parts("not-a-url".into()).is_none());
+    }
+}

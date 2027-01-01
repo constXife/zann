@@ -14,12 +14,16 @@ fn copy_icons_share_a_column_across_fields_and_feedback_states() {
     ))
     .expect("headless renderer");
 
-    // Copy (or its checkmark) is the first 16 px icon, before any reveal action.
-    fn first_icon(layout: Layout<'_>) -> Option<f32> {
+    // Copy (or its checkmark) is the last 16 px icon, anchored on the trailing edge.
+    fn last_icon(layout: Layout<'_>) -> Option<f32> {
+        let nested = layout.children().filter_map(last_icon).next_back();
+        if nested.is_some() {
+            return nested;
+        }
         if layout.bounds().size() == Size::new(16.0, 16.0) {
             return Some(layout.bounds().center_x());
         }
-        layout.children().find_map(first_icon)
+        None
     }
     let code = TotpParams::new("JBSWY3DPEHPK3PXP");
     for width in [380.0, 560.0, super::super::DETAIL_CONTENT_MAX] {
@@ -27,7 +31,7 @@ fn copy_icons_share_a_column_across_fields_and_feedback_states() {
             let mut tree = Tree::new(view.as_widget());
             let limits = layout::Limits::new(Size::ZERO, Size::new(width, 4000.0));
             let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
-            first_icon(Layout::new(&node)).expect("copy icon")
+            last_icon(Layout::new(&node)).expect("copy icon")
         };
         let mut field = Field {
             website_url: None,

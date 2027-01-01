@@ -190,15 +190,12 @@ fn card_distinguishes_disabled_fill_from_sso_and_password_after_reopen() {
     }
     let saved = draft.save().unwrap();
     let fields = zann_ui_core::project_item_fields(&saved.payload_json).unwrap();
+    let sites: Vec<_> = fields.iter().filter(|f| f.website_url.is_some()).collect();
+    assert_eq!(sites[0].sign_in_label, None);
     let labels: Vec<_> = fields.iter().filter_map(|f| f.sign_in_label).collect();
     assert_eq!(
         labels,
-        [
-            "autofill.byPassword",
-            "autofill.viaSso",
-            "autofill.noFill",
-            "autofill.noFill"
-        ]
+        ["autofill.viaSso", "autofill.noFill", "autofill.noFill"]
     );
 }
 

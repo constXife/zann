@@ -1,4 +1,4 @@
-pub(super) const ROW_HEIGHT: f32 = 64.0;
+pub(super) const ROW_HEIGHT: f32 = 56.0;
 use super::*;
 use crate::brand;
 mod actions;
@@ -80,24 +80,36 @@ impl State {
     fn list_view(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
         let visible: Vec<_> = self.visible_rows().collect();
-        let search = widget::text_input::search_input(t("items.searchPlaceholder"), &self.query)
-            .id(self.search_id.clone())
-            .on_focus(Message::SearchFocus(true))
-            .on_unfocus(Message::SearchFocus(false))
-            .on_submit(|_| Message::OpenResult)
-            .on_input(Message::QueryInput)
-            .on_clear(Message::ClearQuery)
-            .width(Length::Fill);
+        let mut search_input =
+            widget::text_input::search_input(t("items.searchPlaceholder"), &self.query)
+                .id(self.search_id.clone())
+                .on_focus(Message::SearchFocus(true))
+                .on_unfocus(Message::SearchFocus(false))
+                .on_submit(|_| Message::OpenResult)
+                .on_input(Message::QueryInput)
+                .width(Length::Fill);
+        if !self.query.is_empty() {
+            search_input = search_input.on_clear(Message::ClearQuery);
+        }
 
-        let search = widget::row::with_capacity(2)
-            .push(search)
+        let search = widget::row::with_capacity(3)
+            .push(search_input)
             .push(
-                widget::button::icon(widget::icon::from_name("view-filter-symbolic"))
+                widget::button::icon(widget::icon::from_name("folder-symbolic"))
                     .tooltip(t("nav.folders"))
                     .selected(self.results.filters_open || self.results.folder != FolderFilter::Any)
                     .on_press_maybe(self.can_focus_search().then_some(Message::ToggleFilters)),
             )
-            .spacing(spacing.space_xs)
+            .push(
+                widget::button::icon(widget::icon::from_name("x-office-calendar-symbolic"))
+                    .tooltip(t("items.updatedRange"))
+                    .selected(self.dates.is_open() || self.dates.is_active())
+                    .on_press_maybe(
+                        self.can_focus_search()
+                            .then_some(Message::DateFilter(dates::Action::Toggle)),
+                    ),
+            )
+            .spacing(spacing.space_xxs)
             .align_y(Alignment::Center);
         let mut create = widget::button::icon(widget::icon::from_name("list-add-symbolic"))
             .class(theme::Button::Suggested)
@@ -116,13 +128,21 @@ impl State {
             .width(Length::Fill);
         if self.in_trash() {
             toolbar = toolbar.push(
-                widget::button::text(t("items.emptyTrash")).on_press_maybe(
-                    self.can_change_trash()
-                        .then_some(Message::Trash(TrashKind::Empty, None)),
-                ),
+                widget::button::text(t("items.emptyTrash"))
+                    .class(brand::danger())
+                    .on_press_maybe(
+                        self.can_change_trash()
+                            .then_some(Message::Trash(TrashKind::Empty, None)),
+                    ),
             );
         } else if self.can_create() {
-            toolbar = toolbar.push(create).push(self.create_types());
+            toolbar = toolbar.push(
+                widget::row::with_capacity(2)
+                    .push(create)
+                    .push(self.create_types())
+                    .spacing(spacing.space_xxxs)
+                    .align_y(Alignment::Center),
+            );
         }
 
         let list: Element<'_, Message> = if let Some(state) = self.empty_state() {
@@ -190,7 +210,7 @@ impl State {
                 .into()
         } else {
             let selected = self.selected_item_id();
-            let mut column = widget::column::with_capacity(visible.len());
+            let mut column = widget::column::with_capacity(visible.len()).padding([0, 12, 0, 0]);
             let muted = brand::muted();
             for (index, row) in visible.iter().enumerate() {
                 let id = &row.summary.id;
@@ -198,7 +218,7 @@ impl State {
                     || selected == Some(id.as_str()) || self.batch.rows.contains_key(id),
                     |cursor| cursor == index,
                 );
-                column = column.push(widget::context_menu(
+                let button: Element<'_, Message> =
                     widget::button::custom(item_row(row, active, muted))
                         .id(row.button_id.clone())
                         .class(brand::row(active))
@@ -207,9 +227,14 @@ impl State {
                         .width(Length::Fill)
                         .on_press_maybe(
                             self.can_focus_search().then(|| Message::Select(id.clone())),
-                        ),
-                    self.row_menu(&row.summary),
-                ));
+                        )
+                        .into();
+                // libcosmic's `ContextMenu::diff` unwraps `self.context_menu`, so never wrap with `None`.
+                let row_widget: Element<'_, Message> = match self.row_menu(&row.summary) {
+                    Some(menu) => widget::context_menu(button, Some(menu)).into(),
+                    None => button,
+                };
+                column = column.push(row_widget);
             }
             column.into()
         };
@@ -226,15 +251,6 @@ impl State {
                     ("total", &self.total.to_string()),
                 ],
             )
-        } else if self.next_cursor.is_some() {
-            t_args(
-                "items.loadedCount",
-                &[
-                    ("loaded", &self.items.len().to_string()),
-                    ("total", &self.total.to_string()),
-                    ("shown", &visible.len().to_string()),
-                ],
-            )
         } else {
             String::new()
         };
@@ -243,9 +259,10 @@ impl State {
             .spacing(spacing.space_xs)
             .align_y(Alignment::Center);
 
-        let mut content = widget::column::with_capacity(6)
-            .push(search)
-            .push(self.dates.view());
+        let mut content = widget::column::with_capacity(6).push(search);
+        if let Some(dates_view) = self.dates.view() {
+            content = content.push(dates_view);
+        }
         if self.results.filters_open {
             let labels: Vec<_> = self
                 .results
@@ -314,19 +331,6 @@ impl State {
     }
 }
 
-pub(super) fn vault_label(vault: &VaultSummary) -> String {
-    let kind = if vault.kind == zann_core::VaultKind::Shared {
-        t("nav.shared")
-    } else {
-        t("nav.personal")
-    };
-    if vault.name == kind {
-        format!("{kind} ({})", vault.item_count)
-    } else {
-        format!("{kind} · {} ({})", vault.name, vault.item_count)
-    }
-}
-
 fn item_row(
     row: &ItemSummaryView,
     active: bool,
@@ -342,41 +346,26 @@ fn item_row(
     }
     let mut text = widget::column::with_capacity(2).spacing(3).push(title);
     let subtitle = item.subtitle.as_ref().map(|subtitle| subtitle.as_str());
-    if let Some(caption) = item
+    let caption = item
         .search_match
         .as_ref()
         .and_then(crate::i18n::search_caption)
         .or_else(|| zann_ui_core::item_caption(subtitle, &item.path))
-    {
-        text = text.push(
-            widget::text::caption(caption)
-                .class(muted)
-                .wrapping(Wrapping::None)
-                .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
-                .width(Length::Fill),
-        );
-    }
-    let icon: Element<'_, Message> = match (&row.raster, item.card_network) {
-        (None, Some(network)) => crate::screens::card_network::mark(network, 28.0),
-        (None, _) if item.type_id == "login" && !item.title.trim().is_empty() => {
-            let initial = item
-                .title
-                .trim_start()
-                .chars()
-                .take(1)
-                .flat_map(char::to_uppercase)
-                .take(1)
-                .collect::<String>();
-            widget::container(widget::text::heading(initial))
-                .width(28)
-                .height(28)
-                .align_x(Alignment::Center)
-                .align_y(Alignment::Center)
-                .class(theme::Container::custom(brand::surface))
-                .into()
-        }
-        (raster, _) => item_icon(&item.type_id, raster.as_ref(), 28).into(),
-    };
+        .unwrap_or_else(|| crate::i18n::type_label(&item.type_id));
+    text = text.push(
+        widget::text::caption(caption)
+            .class(muted)
+            .wrapping(Wrapping::None)
+            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+            .width(Length::Fill),
+    );
+    let icon = item_avatar(
+        &item.type_id,
+        &item.title,
+        row.raster.as_ref(),
+        item.card_network,
+        28,
+    );
     widget::row::with_capacity(2)
         .height(Length::Fill)
         .push(icon)
@@ -384,6 +373,54 @@ fn item_row(
         .spacing(12)
         .align_y(Alignment::Center)
         .into()
+}
+
+pub(super) fn item_avatar<'a>(
+    type_id: &str,
+    title: &str,
+    raster: Option<&widget::icon::Handle>,
+    card_network: Option<zann_ui_core::field_format::CardNetwork>,
+    size: u16,
+) -> Element<'a, Message> {
+    match (raster, card_network) {
+        (Some(icon), _) => icon.clone().icon().size(size).into(),
+        (None, Some(network)) => crate::screens::card_network::mark(network, f32::from(size)),
+        (None, None)
+            if type_id == "login"
+                && title.trim().chars().count() > 1
+                && title.trim().chars().next().is_some_and(char::is_alphabetic) =>
+        {
+            let initial = title
+                .trim_start()
+                .chars()
+                .take(1)
+                .flat_map(char::to_uppercase)
+                .take(1)
+                .collect::<String>();
+            let glyph: Element<'a, Message> = if size >= 36 {
+                widget::text::title4(initial).into()
+            } else {
+                widget::text::heading(initial).into()
+            };
+            widget::container(glyph)
+                .width(size)
+                .height(size)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(brand::surface))
+                .into()
+        }
+        (None, None) => {
+            let inner = (size * 5 / 8).max(14);
+            widget::container(item_icon(type_id, None, inner))
+                .width(size)
+                .height(size)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(brand::surface))
+                .into()
+        }
+    }
 }
 
 fn item_icon(

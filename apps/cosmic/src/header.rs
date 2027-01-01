@@ -4,7 +4,16 @@ use zann_cosmic::screens::detail::CopyTarget;
 
 impl App {
     pub(super) fn header_status(&self) -> Vec<Element<'_, Message>> {
-        let mut end = vec![self.keyboard_status.view()];
+        let mut end = Vec::new();
+        if matches!(
+            self.shell,
+            Shell::Ready {
+                screen: Screen::Connect { .. },
+                ..
+            }
+        ) {
+            end.push(self.keyboard_status.view());
+        }
         if matches!(
             self.shell,
             Shell::Ready {

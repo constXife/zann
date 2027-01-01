@@ -28,7 +28,7 @@ pub struct Choice {
 }
 
 fn handle(icon: ItemIcon) -> widget::icon::Handle {
-    widget::icon::from_raster_pixels(ItemIcon::SIDE, ItemIcon::SIDE, icon.into_rgba())
+    crate::brand::rounded_raster(ItemIcon::SIDE, icon.into_rgba())
 }
 impl From<WebsiteIcon> for Choice {
     fn from(image: WebsiteIcon) -> Self {
@@ -161,16 +161,43 @@ impl State {
     }
 
     pub(super) fn icon_button(&self) -> Element<'_, Message> {
-        let icon = self
-            .draft
-            .custom_icon()
-            .map(handle)
-            .unwrap_or_else(|| widget::icon::from_name("image-x-generic-symbolic").handle());
-        widget::button::icon(icon)
-            .icon_size(36)
-            .tooltip(t("create.chooseIcon"))
-            .on_press_maybe((!self.busy).then_some(Message::Icon(Action::Open)))
-            .into()
+        let trimmed = self.name.trim();
+        let letter_initial = (self.draft.type_id == "login" && trimmed.chars().count() > 1)
+            .then(|| trimmed.chars().next().filter(|ch| ch.is_alphabetic()))
+            .flatten()
+            .map(|ch| ch.to_uppercase().collect::<String>());
+        let preview: Element<'_, Message> = if let Some(custom) = self.draft.custom_icon() {
+            handle(custom).icon().size(40).into()
+        } else if let Some(initial) = letter_initial {
+            widget::container(widget::text::title4(initial))
+                .width(40)
+                .height(40)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(crate::brand::surface))
+                .into()
+        } else {
+            let name = match self.draft.type_id.as_str() {
+                "login" => "dialog-password-symbolic",
+                "note" => "text-x-generic-symbolic",
+                "card" => "payment-card-symbolic",
+                "identity" => "contact-new-symbolic",
+                "api" => "network-server-symbolic",
+                _ => "view-list-symbolic",
+            };
+            widget::container(widget::icon::from_name(name).size(22).icon())
+                .width(40)
+                .height(40)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(crate::brand::surface))
+                .into()
+        };
+        let button = widget::button::custom(preview)
+            .class(crate::brand::row(false))
+            .padding(2)
+            .on_press_maybe((!self.busy).then_some(Message::Icon(Action::Open)));
+        crate::brand::tooltip(button, t("create.chooseIcon"))
     }
 
     pub(super) fn icons_view(&self) -> Element<'_, Message> {
@@ -187,7 +214,9 @@ impl State {
             .push(widget::text::caption(t("create.iconLimits")));
         if self.draft.custom_icon().is_some() {
             body = body.push(
-                widget::button::text(t("create.removeIcon")).on_press_maybe(action(Action::Remove)),
+                widget::button::text(t("create.removeIcon"))
+                    .class(crate::brand::danger())
+                    .on_press_maybe(action(Action::Remove)),
             );
         }
         body = body

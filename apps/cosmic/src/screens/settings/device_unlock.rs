@@ -15,14 +15,27 @@ impl State {
 
         if remembered.hardware_supported {
             for (index, key) in remembered.hardware_keys.iter().enumerate() {
-                let mut remove = widget::button::text(t("common.delete"));
-                if !self.unlock_busy {
-                    remove = remove.on_press(Message::Remove(key.credential_id.clone()));
-                }
+                let control: Element<'_, Message> =
+                    if self.confirm_remove_key.as_deref() == Some(key.credential_id.as_str()) {
+                        crate::brand::confirm_danger_row(
+                            t("common.cancel"),
+                            t("common.delete"),
+                            (!self.unlock_busy).then_some(Message::CancelRemove),
+                            (!self.unlock_busy).then(|| Message::Remove(key.credential_id.clone())),
+                        )
+                    } else {
+                        widget::button::text(t("common.delete"))
+                            .class(crate::brand::danger())
+                            .on_press_maybe(
+                                (!self.unlock_busy)
+                                    .then(|| Message::AskRemove(key.credential_id.clone())),
+                            )
+                            .into()
+                    };
                 section = section.add(
                     widget::settings::item::builder(format!("{} · {}", key.label, index + 1))
                         .description(crate::i18n::format_timestamp(&key.enrolled_at))
-                        .control(remove),
+                        .control(control),
                 );
             }
             let mut enroll = widget::button::standard(if self.enrolling {

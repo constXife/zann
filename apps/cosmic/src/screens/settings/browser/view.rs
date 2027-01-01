@@ -55,14 +55,28 @@ impl State {
         }
         if let Some(settings) = &self.browser_pairings {
             for paired in &settings.paired {
+                let control: Element<'_, super::super::Message> =
+                    if self.browser_confirm_revoke.as_deref() == Some(paired.public_key.as_str()) {
+                        crate::brand::confirm_danger_row(
+                            t("common.cancel"),
+                            t("browser.revoke"),
+                            Some(super::super::Message::Browser(Message::CancelRevoke)),
+                            Some(super::super::Message::Browser(Message::Revoke(
+                                paired.public_key.clone(),
+                            ))),
+                        )
+                    } else {
+                        widget::button::text(t("browser.revoke"))
+                            .class(crate::brand::danger())
+                            .on_press(super::super::Message::Browser(Message::AskRevoke(
+                                paired.public_key.clone(),
+                            )))
+                            .into()
+                    };
                 section = section.add(
                     widget::settings::item::builder(paired.name.clone())
                         .description(t("browser.connected"))
-                        .control(widget::button::destructive(t("browser.revoke")).on_press(
-                            super::super::Message::Browser(Message::Revoke(
-                                paired.public_key.clone(),
-                            )),
-                        )),
+                        .control(control),
                 );
             }
         }

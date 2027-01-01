@@ -195,11 +195,31 @@ impl State {
 
     pub fn nav_header(&self) -> Element<'_, Message> {
         let spacing = theme::spacing();
-        let selected = self
+        let selected_storage = self
             .workspace
             .storages
             .iter()
             .position(|s| Some(s.id.as_str()) == self.selected_storage_id());
+        let selected_vault = self
+            .selected_vault_id
+            .as_deref()
+            .and_then(|id| self.vaults.iter().position(|v| v.id == id));
+        let single_vault = !self.offers_vault_picker();
+        let vault_title = selected_vault
+            .and_then(|i| self.vaults.get(i))
+            .map(|vault| {
+                let kind = if vault.kind == zann_core::VaultKind::Shared {
+                    t("nav.shared")
+                } else {
+                    t("nav.personal")
+                };
+                if vault.name == kind {
+                    kind
+                } else {
+                    vault.name.clone()
+                }
+            });
+
         let server: Element<'_, Message> = if self.workspace.storages.len() > 1 {
             let labels: Vec<_> = self
                 .workspace
@@ -213,47 +233,165 @@ impl State {
                     )
                 })
                 .collect();
-            let dropdown =
-                widget::dropdown(labels, selected, Message::SelectStorage).width(Length::Fill);
-            dropdown.into()
-        } else if let Some(storage) = selected.and_then(|i| self.workspace.storages.get(i)) {
-            widget::text::body(storage_context_label(
-                &storage.name,
-                storage.server_url.as_deref(),
-                storage.account_name.as_deref(),
-            ))
-            .into()
+            widget::dropdown(labels, selected_storage, Message::SelectStorage)
+                .width(Length::Fill)
+                .into()
+        } else if let Some(storage) = selected_storage.and_then(|i| self.workspace.storages.get(i))
+        {
+            let primary = if single_vault {
+                vault_title.unwrap_or_else(|| {
+                    storage_context_label(&storage.name, storage.server_url.as_deref(), None)
+                })
+            } else {
+                storage_context_label(&storage.name, storage.server_url.as_deref(), None)
+            };
+            let secondary = storage
+                .account_name
+                .as_deref()
+                .map(str::to_owned)
+                .or_else(|| {
+                    single_vault
+                        .then_some(storage.server_url.as_deref())
+                        .flatten()
+                        .map(|url| storage_context_label(&storage.name, Some(url), None))
+                });
+            let mut lines = widget::column::with_capacity(2)
+                .push(widget::text::heading(primary))
+                .spacing(2);
+            if let Some(sub) = secondary {
+                lines = lines.push(widget::text::caption(sub).class(crate::brand::muted()));
+            }
+            let badge = widget::container(crate::brand::mark(18))
+                .width(Length::Fixed(32.0))
+                .height(Length::Fixed(32.0))
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .class(theme::Container::custom(crate::brand::surface));
+            let content = widget::row::with_capacity(2)
+                .push(badge)
+                .push(lines)
+                .spacing(spacing.space_xs)
+                .align_y(Alignment::Center);
+            let button = widget::button::custom(content)
+                .class(crate::brand::row(false))
+                .padding([6, 8])
+                .width(Length::Fill)
+                .on_press(Message::SyncIndicatorPressed);
+            if self.sync_indicator().is_none() {
+                self.wrap_sync_popover(button.into(), false)
+            } else {
+                button.into()
+            }
         } else {
             widget::text::body(t("nav.serverAccount")).into()
         };
+
         let mut row = widget::row::with_capacity(2)
             .push(widget::container(server).width(Length::Fill))
             .align_y(Alignment::Center);
         if let Some(indicator) = self.sync_indicator() {
             row = row.push(indicator);
         }
-        let selected = self
-            .selected_vault_id
-            .as_deref()
-            .and_then(|id| self.vaults.iter().position(|v| v.id == id));
-        let vault: Element<'_, Message> = if self.offers_vault_picker() {
-            let labels: Vec<_> = self.vaults.iter().map(vault_label).collect();
-            widget::dropdown(labels, selected, Message::SelectVault).into()
-        } else {
-            widget::text::caption(
-                selected
-                    .and_then(|i| self.vaults.get(i))
-                    .map(vault_label)
-                    .unwrap_or_default(),
-            )
-            .into()
-        };
-        widget::column::with_capacity(2)
+
+        let mut column = widget::column::with_capacity(2)
             .push(row)
-            .push(vault)
             .spacing(spacing.space_xxs)
             .padding(spacing.space_s)
+            .width(Length::Fill);
+        if self.offers_vault_picker() {
+            column = column.push(self.vault_picker(selected_vault));
+        }
+        column.into()
+    }
+
+    fn vault_picker(&self, selected: Option<usize>) -> Element<'_, Message> {
+        use cosmic::widget::menu::{self, Tree};
+        let active = selected
+            .and_then(|i| self.vaults.get(i))
+            .or_else(|| self.vaults.first());
+        let root_content = if let Some(vault) = active {
+            widget::row::with_capacity(4)
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .width(Length::Fill)
+                .push(
+                    widget::icon::from_name(vault_icon(vault.kind))
+                        .size(16)
+                        .icon(),
+                )
+                .push(widget::text::body(vault_display_name(vault)).width(Length::Fill))
+                .push(
+                    widget::text::caption(vault.item_count.to_string())
+                        .class(crate::brand::muted()),
+                )
+                .push(widget::icon::from_name("pan-down-symbolic").size(14).icon())
+        } else {
+            widget::row::with_capacity(1)
+                .push(widget::text::body(t("nav.personal")).width(Length::Fill))
+        };
+        let root: Element<'_, Message> = widget::button::custom(root_content)
+            .class(crate::brand::row(false))
+            .padding([6, 8])
             .width(Length::Fill)
+            .into();
+        let items = self
+            .vaults
+            .iter()
+            .enumerate()
+            .map(|(index, vault)| {
+                let is_selected = selected == Some(index);
+                let check: Element<'static, Message> = if is_selected {
+                    widget::icon::from_name("object-select-symbolic")
+                        .size(14)
+                        .icon()
+                        .into()
+                } else {
+                    widget::Space::new().width(Length::Fixed(14.0)).into()
+                };
+                let row = widget::row::with_capacity(4)
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill)
+                    .push(
+                        widget::icon::from_name(vault_icon(vault.kind))
+                            .size(16)
+                            .icon(),
+                    )
+                    .push(widget::text::body(vault_display_name(vault)).width(Length::Fill))
+                    .push(
+                        widget::text::caption(vault.item_count.to_string())
+                            .class(crate::brand::muted()),
+                    )
+                    .push(check);
+                let button: Element<'static, Message> = menu::menu_button(vec![row.into()])
+                    .on_press(Message::SelectVault(index))
+                    .into();
+                Tree::new(button)
+            })
+            .collect();
+        menu::bar(vec![Tree::with_children(root, items)])
+            .item_width(menu::ItemWidth::Uniform(248))
+            .item_height(menu::ItemHeight::Dynamic(36))
             .into()
+    }
+}
+
+fn vault_icon(kind: zann_core::VaultKind) -> &'static str {
+    if kind == zann_core::VaultKind::Shared {
+        "system-users-symbolic"
+    } else {
+        "changes-prevent-symbolic"
+    }
+}
+
+fn vault_display_name(vault: &VaultSummary) -> String {
+    if vault.name.trim().is_empty() {
+        if vault.kind == zann_core::VaultKind::Shared {
+            t("nav.shared")
+        } else {
+            t("nav.personal")
+        }
+    } else {
+        vault.name.clone()
     }
 }

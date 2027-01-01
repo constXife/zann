@@ -99,10 +99,11 @@ ownership.
   message acknowledge the copy without including the value. Show the
   configured clipboard timeout only when automatic clearing is enabled.
 - COSMIC shows the compositor's active keyboard layout and Caps Lock state in a
-  reserved header slot, including on password screens. English layouts and their
-  variants are hidden; Caps Lock is shown only while enabled. Layout is read from
-  the COSMIC keyboard-layout protocol, never inferred from typed secret text.
-  Unavailable platform status is explicit; no guessed layout is displayed.
+  reserved header slot on password entry screens (unlock, master-password creation,
+  and server sign-in). English layouts and their variants are hidden; Caps Lock is
+  shown only while enabled. Layout is read from the COSMIC keyboard-layout protocol,
+  never inferred from typed secret text. Unavailable platform status is explicit;
+  no guessed layout is displayed.
 - MUST: Transient input state (held modifiers, hover, focus, loading hints,
   copy/reveal feedback) MUST NOT insert or remove layout rows or resize columns.
   Use an overlay, reserved slot or style-only change if feedback is necessary.
@@ -217,19 +218,74 @@ VoiceOver/device pass remain acceptance work when no local iOS runtime exists.
 - On macOS, the History button in the selected card’s toolbar opens up to 20
   events. The preview sits beside the list when there is room and below it
   in a narrow detail column. Event timestamps use the system’s regional format.
-- In COSMIC, create and edit focus the name. The advanced section contains
-  the folder, optional fields and matching controls. Keep Cancel and Save
-  visible while scrolling. Ctrl+S saves. Escape closes the generator first,
-  then requests confirmation before discarding changes. Escape in that
-  confirmation resumes editing. After a local save or history restore, keep
-  the query, category and folder. If the item leaves the results, clear the
-  stale card and offer to show the saved item.
-- COSMIC field editors put key/type/delete controls above the full-width value;
-  generator controls use a compact action beside the value. Inputs must remain
-  usable at 1200×700 logical pixels with all three columns visible.
-- COSMIC caps detail/editor content at 800 logical pixels and Settings sections
-  at 960; growing the window leaves breathing room instead of stretching fields.
-  These are native shell dimensions; Apple retains its existing native form layout.
+- In COSMIC, create focuses the editable title in the header while edit opens
+  calmly without grabbing focus on the title. The header combines the item icon
+  (with rounded favicon corners), editable title, type subtitle (or type picker
+  on create), and sticky Cancel / Save actions aligned to the card's right edge.
+  Ctrl+S saves. Escape closes the generator first, then requests confirmation
+  before discarding changes. Escape in that confirmation resumes editing. After
+  a local save or history restore, keep the query, category and folder. If the
+  item leaves the results, clear the stale card and offer to show the saved
+  item.
+- Native desktop item editors group standard credentials, websites, and custom
+  fields on a shared card surface separated by thin dividers, using a uniform
+  horizontal label-value grid on wide panes (`>= 420px`) and stacking labels
+  above values on narrow panes:
+  - Single-line field wells share uniform height and left/right edges across
+    `Username`, `Password`, `Website`, custom fields, and `Folder`, with subtle
+    at-rest affordance, hover highlight, and clear accent focus.
+  - Password/secret inputs keep the reveal toggle inside the right edge and use
+    a compact die icon in the trailing action column to open the generator.
+  - Login websites render as one compact block labelled `Website` with dimmed
+    scheme / highlighted host (`zann-ui-core::field_format::split_url_parts`),
+    an inline muted autofill rule picker inside the well, an always-visible HTTP
+    autofill warning (`website_autofill_blocked_http`), and `Remove website` in
+    the trailing `⋯` menu.
+  - Existing custom fields follow the same horizontal row rhythm with a
+    trailing `⋯` menu (`Rename`, `Field type`, `Generate password`, `Delete`);
+    newly added custom fields open immediately in expanded edit mode.
+  - Add controls collapse to at most two dropdown menus below the main card
+    (`+ Add website` for login items, and `+ Add field` for missing schema
+    fields plus custom fields).
+  - `Folder` sits below as an aligned metadata row; when existing folders are
+    present, its placeholder reads `No folder` with an inline folder picker
+    inside the field well while retaining free-text entry.
+  - Inputs must remain usable at 1200×700 logical pixels with all three columns
+    visible. COSMIC caps detail/editor content at 640–800 logical pixels and
+    Settings sections at 960; growing the window leaves breathing room instead
+    of stretching fields.
+  - Apple (`apps/apple`) alignment with this unified editor composition and
+    shared `zann-ffi` URL/HTTP helpers is tracked in issue #330.
+
+## Device unlock in native desktop clients
+
+- The device unlock screen uses a centered, calm composition on the window
+  canvas without extra framing cards: the keyhole mark at top (with a small
+  golden hardware-key badge while waiting on or retrying a security key),
+  centered title, a single short instruction line (`unlock.deviceHelp`), and
+  an unobtrusive text-only `Accounts and recovery` action below.
+- Hardware-key / remembered unlock and password verification MUST remain
+  distinct UI states (`WaitingKey`, `KeyFailed`, `Password`, `CheckingPassword`):
+  - While waiting for a hardware security key (`WaitingKey`), hide the password
+    input and show `Touch your security key.` with `Use password instead`
+    (also triggered by `Escape`) and an active `Accounts and recovery` link.
+    Never show a generic `Processing` banner during user-wait or show
+    hardware-key prompts during password verification (`CheckingPassword`).
+  - Cancelling `WaitingKey` (via `Use password instead`, `Escape`, or
+    `Accounts and recovery`) MUST fail closed: cancel the UI operation token
+    (`zann_flows::unlock::Operations::cancel`) and lock/advance the local vault
+    context generation so a late hardware-key touch cannot unlock the vault.
+  - When the security key times out or fails (`KeyFailed`), present plain copy
+    (`Security key did not respond.`) with `Try again` and `Use password
+    instead` — no raw technical errors and no automatic infinite retries.
+- In password mode (`Password`), pair the password well with a compact trailing
+  arrow submit action (Enter submits), embed keyboard layout (`RU`, `KA`, etc.)
+  and amber Caps Lock indicators directly inside the password well, and offer a
+  quiet `Use security key` / `Use saved unlock` action below when armed.
+- Initial setup (`Create` / `AccountCreate`) retains the full explanatory help
+  copy (`unlock.deviceCreateHelp`), confirmation field, and strength feedback.
+- Apple (`apps/apple`) visual alignment of `MasterPasswordView` with this
+  centered composition is tracked in issue #330.
 - Domain-only item titles may display decoded IDNA names. COSMIC keeps the stored
   ASCII spelling available in a tooltip; display never changes matching or identity.
 - Local history snapshots are labelled as saved on this device, never as an active

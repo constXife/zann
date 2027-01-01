@@ -52,6 +52,14 @@ impl Filter {
         self.active.map(|(_, range)| range)
     }
 
+    pub(super) fn is_active(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.editor.is_some()
+    }
+
     pub(super) fn update(&mut self, action: Action) -> Result<(), jiff::Error> {
         match action {
             Action::Toggle if self.editor.is_none() => {
@@ -113,24 +121,33 @@ impl Filter {
         Ok(())
     }
 
-    pub(super) fn view(&self) -> Element<'_, Message> {
+    pub(super) fn view(&self) -> Option<Element<'_, Message>> {
+        if self.active.is_none() && self.editor.is_none() {
+            return None;
+        }
         let msg = Message::DateFilter;
-        let mut label = t("items.updatedRange");
+        let mut column = widget::column::with_capacity(4).spacing(6);
         if let Some((days, _)) = self.active {
             let from = short_date(days.from);
-            label = if days.from == days.through {
-                format!("{label} · {from}")
+            let range = if days.from == days.through {
+                from
             } else {
-                format!("{label} · {from} – {}", short_date(days.through))
+                format!("{from} – {}", short_date(days.through))
             };
+            let row = widget::row::with_capacity(2)
+                .push(
+                    widget::button::text(range)
+                        .leading_icon(widget::icon::from_name("x-office-calendar-symbolic"))
+                        .on_press(msg(Action::Toggle)),
+                )
+                .push(
+                    widget::button::icon(widget::icon::from_name("window-close-symbolic"))
+                        .tooltip(t("items.clearDates"))
+                        .on_press(msg(Action::Clear)),
+                )
+                .align_y(cosmic::iced::Alignment::Center);
+            column = column.push(row);
         }
-        let mut row = widget::row::with_capacity(2)
-            .push(widget::button::text(label).on_press(msg(Action::Toggle)));
-        if self.active.is_some() {
-            row =
-                row.push(widget::button::text(t("items.clearDates")).on_press(msg(Action::Clear)));
-        }
-        let mut column = widget::column::with_capacity(4).push(row);
         if let Some(editor) = &self.editor {
             let day_button = |key, date, action, selected| {
                 let label = format!("{} {date}", t(key));
@@ -170,7 +187,7 @@ impl Filter {
                     ),
                 );
         }
-        column.into()
+        Some(column.into())
     }
 }
 

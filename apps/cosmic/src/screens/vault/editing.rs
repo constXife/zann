@@ -45,8 +45,18 @@ impl State {
                     Message::CreateType(kind) => kind,
                     _ => self.preferred_create_type().to_owned(),
                 };
+                let folders: Vec<String> = self
+                    .results
+                    .folders
+                    .iter()
+                    .filter_map(|folder| match folder {
+                        FolderFilter::Path(path) => Some(path.clone()),
+                        _ => None,
+                    })
+                    .collect();
                 match editor::State::create(kind) {
                     Ok(editor) => {
+                        let editor = editor.with_folders(folders);
                         self.clear_selection();
                         self.saved_outside = None;
                         self.results.cursor = None;
@@ -64,15 +74,23 @@ impl State {
                 if !self.can_edit() {
                     return Outcome::None;
                 }
+                let folders: Vec<String> = self
+                    .results
+                    .folders
+                    .iter()
+                    .filter_map(|folder| match folder {
+                        FolderFilter::Path(path) => Some(path.clone()),
+                        _ => None,
+                    })
+                    .collect();
                 if let Some(detail) = self.detail.as_ref() {
                     match editor::State::edit(detail) {
                         Ok(editor) => {
+                            let editor = editor.with_folders(folders);
                             self.results.focused = false;
                             self.reset_detail_interactions();
-                            let focus = editor.focus_name().map(Message::Editor);
                             self.editor = Some(editor);
                             self.editing_generation = crate::backend::next_view_request();
-                            return Outcome::Task(focus);
                         }
                         Err(error) => self.error = Some(error),
                     }

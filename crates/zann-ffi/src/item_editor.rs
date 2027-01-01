@@ -11,7 +11,10 @@ use zann_ui_core::item_editor::{
 use crate::{CoreError, CoreResult, ItemCreate, ItemDetail, ItemUpdate};
 
 mod autofill;
-pub use autofill::{login_match_modes, LoginWebsiteFfi, MatchModeFfi, MatchModeOptionFfi};
+pub use autofill::{
+    login_match_modes, website_autofill_blocked_http, LoginWebsiteFfi, MatchModeFfi,
+    MatchModeOptionFfi,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum FieldKindFfi {
