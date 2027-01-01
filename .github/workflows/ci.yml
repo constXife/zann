@@ -495,7 +495,7 @@ jobs:
         working-directory: apps/extension
         run: bun install --frozen-lockfile
       - name: Install pinned WASM packaging tool
-        run: cargo install wasm-bindgen-cli --version 0.2.106 --locked
+        run: cargo install wasm-bindgen-cli --version 0.2.132 --locked
       - name: Build extension
         run: node apps/extension/build.mjs
       - name: Shared browser search and usage tests

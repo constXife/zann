@@ -17,7 +17,7 @@ function run(command, args, env = {}) {
 // CLI version is pinned to the wasm-bindgen crate in Cargo.lock.
 const version = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf8' });
 if (version.error) throw version.error;
-if (version.stdout?.trim() !== 'wasm-bindgen 0.2.106') throw new Error('Install wasm-bindgen-cli 0.2.106');
+if (version.stdout?.trim() !== 'wasm-bindgen 0.2.132') throw new Error('Install wasm-bindgen-cli 0.2.132');
 run('cargo', ['build', '--locked', '-p', 'zann-browser', '--target', 'wasm32-unknown-unknown', '--release'], {
   CARGO_TARGET_DIR: path.join(root, 'target/browser'),
   CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '--cfg getrandom_backend="wasm_js"'
