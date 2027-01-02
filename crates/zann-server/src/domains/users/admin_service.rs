@@ -39,8 +39,6 @@ pub struct ListUsersResult {
 
 pub struct ResetPasswordResult {
     pub password: String,
-    #[allow(dead_code)]
-    pub user: User,
 }
 
 fn ensure_internal(
@@ -476,5 +474,5 @@ pub async fn reset_password(
         user_id = "redacted",
         "Password reset"
     );
-    Ok(ResetPasswordResult { password, user })
+    Ok(ResetPasswordResult { password })
 }

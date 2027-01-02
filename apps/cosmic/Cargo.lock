@@ -8718,7 +8718,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "tracing",
  "uuid",
  "zann-crypto",
  "zeroize",
@@ -8798,7 +8797,6 @@ name = "zann-db"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "blake3",
  "chrono",
  "futures-util",
  "rustix 1.1.6",

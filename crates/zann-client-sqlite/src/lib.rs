@@ -3249,7 +3249,7 @@ mod tests {
                 .expect("read item after reset")
                 .is_none());
             assert!(SyncCursorRepo::new(&pool)
-                .get(storage.id, vault_id)
+                .get_checkpoint(storage.id, vault_id)
                 .await
                 .expect("read cursor after reset")
                 .is_none());

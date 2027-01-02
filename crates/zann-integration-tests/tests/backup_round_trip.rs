@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use zann_client::app::local::{BackupImportOptions, ItemCreate};
+use zann_client::app::local::{BackupImportOptions, ItemCreate, LocalVaultService};
 use zann_client::config::{
     CredentialId, CredentialPortError, CredentialSecret, CredentialStore, LegacyCredentialLocator,
     LegacyCredentialSource,
@@ -67,20 +67,24 @@ fn open_with_credentials(root: &Path, credentials: Arc<Credentials>) -> Arc<Loca
     )
     .unwrap()
 }
-fn connect(core: &LocalVault, url: &str, login: &Value) {
-    core.import_legacy_account(
-        url.into(),
-        "Backup test".into(),
-        "default".into(),
-        Some(uuid::Uuid::now_v7().to_string()),
-        login["access_token"].as_str().unwrap().into(),
-        login["refresh_token"].as_str().unwrap().into(),
-        Some(
-            (chrono::Utc::now() + chrono::Duration::seconds(login["expires_in"].as_i64().unwrap()))
-                .to_rfc3339(),
-        ),
+fn connect(core: &LocalVault, url: &str, email: &str) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let app = core.remote_client().unwrap();
+    let zann_client::app::PrepareConnectionOutcome::Ready(prepared) = runtime
+        .block_on(app.prepare_account_connection(url, "Backup test", None))
+        .unwrap()
+    else {
+        panic!("unexpected trust change")
+    };
+    let request = zann_client::app::PasswordLoginRequest::new(
+        prepared.target().clone(),
+        email,
+        zann_client::app::LoginPassword::new("Test password 123!").unwrap(),
     )
     .unwrap();
+    runtime
+        .block_on(app.password_login(request, account_replicas::operation()))
+        .unwrap();
     core.initialize_master_password("test device unlock password".into())
         .unwrap();
     core.enroll_account_key("test master password".into())
@@ -131,7 +135,7 @@ async fn canonical_server_backup_preserves_items_metadata_and_encryption_planes(
     tokio::task::spawn_blocking(move || {
         let root = tempdir();
         let core = open(root.path());
-        connect(&core,&url,&login);
+        connect(&core, &url, "backup@example.test");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let location = zann_db::SqliteFileLocation::from_path(&root.path().join("local.sqlite")).unwrap();
         let local = runtime.block_on(zann_db::connect_sqlite_file_with_max(&location,2)).unwrap();
@@ -171,7 +175,7 @@ async fn canonical_server_backup_preserves_items_metadata_and_encryption_planes(
         drop(core);
         let restored_root = tempdir();
         let core = open(restored_root.path());
-        connect(&core,&url,&login);
+        connect(&core, &url, "backup@example.test");
         let storage = core.current_storage_id().unwrap();
         let options = || BackupImportOptions { target_storage_id:Some(storage.clone()) };
         let invalid = root.path().join("invalid.json");
@@ -196,7 +200,7 @@ async fn canonical_server_backup_preserves_items_metadata_and_encryption_planes(
         let restored = root.path().join("restored.json");core.backup_export_file(restored.display().to_string(), export_authorization(&core)).unwrap();
         assert_eq!(normalized(&restored),expected);
         // A second device pulls from the real server: this catches metadata lost in push or pull.
-        let second = tempdir();let other = open(second.path());connect(&other,&url,&login);
+        let second = tempdir();let other = open(second.path());connect(&other, &url, "backup@example.test");
         let pulled = second.path().join("pulled.json");other.backup_export_file(pulled.display().to_string(), export_authorization(&other)).unwrap();
         assert_eq!(normalized(&pulled),expected);
         assert!(other.verify().unwrap().problems.is_empty());

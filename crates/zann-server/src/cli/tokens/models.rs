@@ -152,8 +152,6 @@ pub(super) fn parse_description(value: &str) -> Result<TokenDescription, String>
 
 #[derive(Debug, Clone)]
 pub(super) struct ParsedScope {
-    #[allow(dead_code)]
-    pub(super) vault_id: String,
     pub(super) prefix: Option<String>,
     pub(super) op: String,
 }
@@ -162,14 +160,12 @@ pub(super) fn parse_scope_for_list(value: &str) -> Option<ParsedScope> {
     let parts: Vec<&str> = value.split(':').collect();
     if parts.len() == 2 {
         return Some(ParsedScope {
-            vault_id: parts[0].to_string(),
             prefix: None,
             op: parts[1].to_string(),
         });
     }
     if parts.len() == 4 && parts[1] == "prefix" {
         return Some(ParsedScope {
-            vault_id: parts[0].to_string(),
             prefix: Some(parts[2].replace("::", "/")),
             op: parts[3].to_string(),
         });

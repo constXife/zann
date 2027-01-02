@@ -96,45 +96,10 @@ pub(crate) fn payload_or_error(
         return Ok(payload);
     }
 
-    if let Ok(payload) = serde_json::from_value::<LegacySecretPayload>(payload.clone()) {
-        let mut normalized = EncryptedPayload::new("secret");
-        normalized.fields.insert(
-            "password".to_string(),
-            FieldValue {
-                kind: FieldKind::Password,
-                value: payload.value,
-                meta: None,
-            },
-        );
-        if let Some(meta) = payload.meta {
-            for (key, value) in meta {
-                normalized.fields.insert(
-                    key,
-                    FieldValue {
-                        kind: FieldKind::Text,
-                        value,
-                        meta: None,
-                    },
-                );
-            }
-        }
-        normalized.extra = Some(HashMap::from([("policy".to_string(), payload.policy)]));
-        return Ok(normalized);
-    }
-
     anyhow::bail!(
         "payload unavailable for {} (unsupported payload format)",
         item.path
     )
 }
 
-#[derive(serde::Deserialize)]
-struct LegacySecretPayload {
-    value: String,
-    policy: String,
-    #[serde(default)]
-    meta: Option<HashMap<String, String>>,
-}
-use std::collections::HashMap;
-
-use zann_core::{EncryptedPayload, FieldKind, FieldValue};
+use zann_core::EncryptedPayload;

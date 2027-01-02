@@ -424,28 +424,6 @@ impl LocalVaultService for LocalVault {
     fn forget_server(&self, storage_id: String) -> LocalResult<Option<String>> {
         LocalVault::forget_server(self, storage_id)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn import_legacy_account(
-        &self,
-        endpoint: String,
-        connection_name: String,
-        profile_name: String,
-        storage_id: Option<String>,
-        access_token: String,
-        refresh_token: String,
-        access_expires_at: Option<String>,
-    ) -> LocalResult<()> {
-        LocalVault::import_legacy_account(
-            self,
-            endpoint,
-            connection_name,
-            profile_name,
-            storage_id,
-            access_token,
-            refresh_token,
-            access_expires_at,
-        )
-    }
     fn remote_client(&self) -> LocalResult<AppClient> {
         self.app_client()
     }

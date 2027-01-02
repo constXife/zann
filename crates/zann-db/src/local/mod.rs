@@ -36,7 +36,7 @@ pub use item_repo::LocalItemRepo;
 pub use metadata_repo::MetadataRepo;
 pub use models::{
     HistorySource, HistorySyncStatus, LocalItem, LocalItemHistory, LocalPendingChange,
-    LocalStorage, LocalSyncCheckpoint, LocalSyncCursor, LocalVault,
+    LocalStorage, LocalSyncCheckpoint, LocalVault,
 };
 pub use pending_change_repo::{CheckpointPage, PendingChangeRepo};
 pub use storage_repo::LocalStorageRepo;

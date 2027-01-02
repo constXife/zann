@@ -22,8 +22,8 @@ use crate::config::{ConfigError, ConfigRepository};
 use crate::remote::auth::AuthHttpTransport;
 use crate::session::AppSession;
 pub use crate::session::{
-    AccessSource, LegacySessionImport, LocalLogoutStatus, LoginPassword, LogoutOutcome,
-    OidcLoginInput, OidcLoginInputError, OidcToken, OperationCompletion, PasskeyVaultBootstrap,
+    AccessSource, LocalLogoutStatus, LoginPassword, LogoutOutcome, OidcLoginInput,
+    OidcLoginInputError, OidcToken, OperationCompletion, PasskeyVaultBootstrap,
     PasskeyVaultRequirement, PasswordLoginInputError, PasswordLoginRequest,
     PasswordRegistrationRequest, RemoteLogoutStatus, SessionAccess, SessionCancellationHandle,
     SessionClient, SessionError, SessionErrorKind, SessionOperation, SessionOperationId,
@@ -364,20 +364,6 @@ impl AppClient {
         operation: SessionOperation,
     ) -> Result<SessionAccess, SessionError> {
         let access = self.session.oidc_login(request, operation).await?;
-        self.finish_account_authentication(access).await
-    }
-
-    /// Commits an already-authenticated legacy session (live tokens, known
-    /// storage) as a Config v2 connection without any login call.
-    pub async fn import_legacy_session(
-        &self,
-        request: LegacySessionImport,
-        operation: SessionOperation,
-    ) -> Result<SessionAccess, SessionError> {
-        let access = self
-            .session
-            .import_session_tokens(request, operation)
-            .await?;
         self.finish_account_authentication(access).await
     }
 

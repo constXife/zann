@@ -5,19 +5,29 @@ use tower::ServiceExt;
 use zann_client::app::unlock::DeviceUnlock;
 use zann_client::app::AccountKeyOrigin;
 
-fn connect_shared(core: &LocalVault, url: &str, login: &Value) -> String {
-    let storage = uuid::Uuid::now_v7().to_string();
-    core.import_legacy_account(
-        url.into(),
-        "Shared test".into(),
-        storage.clone(),
-        Some(storage.clone()),
-        login["access_token"].as_str().unwrap().into(),
-        login["refresh_token"].as_str().unwrap().into(),
-        Some((chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339()),
+fn connect_shared(
+    runtime: &tokio::runtime::Runtime,
+    core: &LocalVault,
+    url: &str,
+    email: &str,
+) -> String {
+    let app = core.remote_client().unwrap();
+    let zann_client::app::PrepareConnectionOutcome::Ready(prepared) = runtime
+        .block_on(app.prepare_account_connection(url, "Shared test", None))
+        .unwrap()
+    else {
+        panic!("unexpected trust change")
+    };
+    let request = zann_client::app::PasswordLoginRequest::new(
+        prepared.target().clone(),
+        email,
+        zann_client::app::LoginPassword::new("Test password 123!").unwrap(),
     )
     .unwrap();
-    storage
+    runtime
+        .block_on(app.password_login(request, operation()))
+        .unwrap();
+    prepared.storage_id().to_string()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -52,14 +62,14 @@ async fn shared_accounts_need_one_device_password_and_keep_cache_on_personal_pol
         let credentials = Arc::new(Credentials::default());
         let keystore = Arc::new(MemoryKeystore::default());
         let core = open_shared(root.path(), credentials.clone(), keystore.clone());
-        let storage_a = connect_shared(&core, &url, &first);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let storage_a = connect_shared(&runtime, &core, &url, "shared-first@example.test");
         assert!(
             core.activate_connected_account().is_err(),
             "device password must be chosen explicitly"
         );
         core.initialize_master_password("test device unlock password".into())
             .unwrap();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
         let account_client = client(root.path(), credentials.clone());
         let target = account_client.configured_target(Some(&storage_a)).unwrap();
         assert!(
@@ -88,7 +98,7 @@ async fn shared_accounts_need_one_device_password_and_keep_cache_on_personal_pol
         core.remote_sync(Some(storage_a.clone()), None).unwrap();
         create_note(&core, "shared-first");
         core.remote_sync(Some(storage_a.clone()), None).unwrap();
-        let storage_b = connect_shared(&core, &url, &second);
+        let storage_b = connect_shared(&runtime, &core, &url, "shared-second@example.test");
         assert!(
             core.activate_connected_account().unwrap(),
             "no second account password"

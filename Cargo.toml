@@ -21,7 +21,6 @@ members = [
 ]
 exclude = [
   "apps/cosmic",
-  "tools/mock-server",
 ]
 resolver = "2"
 

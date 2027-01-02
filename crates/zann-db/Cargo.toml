@@ -9,7 +9,6 @@ futures-util = { version = "0.3", default-features = false, optional = true }
 zann-autofill = { path = "../zann-autofill", optional = true }
 thiserror = "1"
 chrono = "0.4"
-blake3 = "1.5"
 async-trait = "0.1"
 sqlx-core = { version = "0.8", default-features = false, features = ["_rt-tokio", "chrono", "json", "migrate", "uuid"] }
 sqlx-macros = { version = "0.8", default-features = false, features = ["migrate"] }
@@ -38,4 +37,5 @@ sqlite = ["tokio/net", "tokio/sync", "dep:rustix", "dep:windows-sys", "dep:futur
 postgres-tests = []
 
 [dev-dependencies]
+blake3 = "1.5"
 tempfile = "3"
