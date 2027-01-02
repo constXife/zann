@@ -23,14 +23,24 @@ use cosmic::iced::{event, keyboard, mouse, window, Event, Length, Size, Subscrip
 use cosmic::prelude::*;
 use cosmic::widget::{menu, nav_bar};
 use cosmic::{executor, widget, Element};
-use zann_client::app::local::AutoSyncTicket;
+use zann_client::app::local::{AutoSyncTicket, ClientPaths};
 use zann_cosmic::backend::local::SyncFailure;
+use zann_cosmic::backend::DatabaseLocation;
 use zann_cosmic::i18n::t;
 use zann_cosmic::preferences::{self, Store};
 use zann_cosmic::screens::{self, accounts, connect, master, settings, vault, welcome, Screen};
 use zann_cosmic::session::Session;
 use zann_cosmic::{brand, keyboard_status, tray};
 use zann_ui_core::{DevicePreferences, SettingsSection};
+
+fn resolve_startup_location() -> Result<DatabaseLocation, String> {
+    if let Some(value) = std::env::var_os("ZANN_DB_URL") {
+        return DatabaseLocation::from_os_input(value);
+    }
+    let home = dirs::home_dir()
+        .ok_or_else(|| "home directory is not set; set HOME or ZANN_DB_URL".to_string())?;
+    DatabaseLocation::try_from(ClientPaths::under_home(home).local_db())
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Settings::default()
@@ -41,12 +51,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .min_height(WINDOW_MIN.height),
         )
         .exit_on_close(false);
-    cosmic::app::run_single_instance::<App>(settings, Flags)?;
+    let flags = Flags {
+        database: resolve_startup_location(),
+    };
+    cosmic::app::run_single_instance::<App>(settings, flags)?;
     Ok(())
 }
 
 #[derive(Clone, Debug)]
-struct Flags;
+struct Flags {
+    database: Result<DatabaseLocation, String>,
+}
 
 impl cosmic::app::CosmicFlags for Flags {
     type SubCommand = String;
@@ -190,40 +205,42 @@ impl cosmic::Application for App {
         self.header_status()
     }
 
-    fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
-        let (shell, preference_store, preferences, close_to_tray) =
-            match Session::open().and_then(|(session, status)| {
+    fn init(core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
+        let (shell, preference_store, preferences, close_to_tray) = match flags
+            .database
+            .and_then(Session::open_at)
+            .and_then(|(session, status)| {
                 let store = Store::new(session.database_location().client_root());
                 let close_to_tray = store.load_close_to_tray()?;
                 Ok((session, status, store, close_to_tray))
             }) {
-                Ok((session, status, store, close_to_tray)) => {
-                    let preferences = store.load();
-                    let screen = if status.initialized {
-                        Screen::Master(Box::new(
-                            master::State::new(master::Mode::Unlock, None).at_startup(),
-                        ))
-                    } else if status.storages_count > 0 {
-                        // A server login already happened but the vault was never
-                        // created — finish where that left off.
-                        Screen::Master(Box::new(master::State::new(master::Mode::Create, None)))
-                    } else {
-                        Screen::Welcome
-                    };
-                    (
-                        Shell::Ready { session, screen },
-                        Some(store),
-                        preferences,
-                        close_to_tray,
-                    )
-                }
-                Err(err) => (
-                    Shell::Blocked(err),
-                    None,
-                    DevicePreferences::default(),
-                    false,
-                ),
-            };
+            Ok((session, status, store, close_to_tray)) => {
+                let preferences = store.load();
+                let screen = if status.initialized {
+                    Screen::Master(Box::new(
+                        master::State::new(master::Mode::Unlock, None).at_startup(),
+                    ))
+                } else if status.storages_count > 0 {
+                    // A server login already happened but the vault was never
+                    // created — finish where that left off.
+                    Screen::Master(Box::new(master::State::new(master::Mode::Create, None)))
+                } else {
+                    Screen::Welcome
+                };
+                (
+                    Shell::Ready { session, screen },
+                    Some(store),
+                    preferences,
+                    close_to_tray,
+                )
+            }
+            Err(err) => (
+                Shell::Blocked(err),
+                None,
+                DevicePreferences::default(),
+                false,
+            ),
+        };
 
         zann_cosmic::i18n::set_language(preferences.language.as_deref());
 

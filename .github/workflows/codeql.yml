@@ -35,7 +35,6 @@ jobs:
         include:
           - language: actions
           - language: javascript-typescript
-          - language: python
           - language: rust
 
     steps:
@@ -46,7 +45,7 @@ jobs:
         uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
-          # None of these four need a build; CodeQL extracts them from source.
+          # None of these three need a build; CodeQL extracts them from source.
           build-mode: none
           config-file: ./.github/codeql/codeql-config.yml
 

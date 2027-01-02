@@ -1,5 +1,7 @@
 use super::*;
 
+pub const DEFAULT_ROOT_DIRNAME: &str = ".zann";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClientPaths {
     pub(super) root: PathBuf,
@@ -11,6 +13,12 @@ impl ClientPaths {
         let root = root.into();
         let local_db = root.join(LOCAL_DB_FILENAME);
         Self { root, local_db }
+    }
+
+    /// Canonical client root under an explicit user home directory resolved by
+    /// the composition root.
+    pub fn under_home(home: impl AsRef<Path>) -> Self {
+        Self::new(home.as_ref().join(DEFAULT_ROOT_DIRNAME))
     }
 
     pub fn with_local_db(root: impl Into<PathBuf>, local_db: impl Into<PathBuf>) -> Self {

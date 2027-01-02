@@ -23,10 +23,6 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn open() -> Result<(Self, AppStatus), String> {
-        Self::open_at(DatabaseLocation::resolve_default()?)
-    }
-
     /// Opens a database location already resolved by the composition root.
     pub fn open_at<L>(location: L) -> Result<(Self, AppStatus), String>
     where
