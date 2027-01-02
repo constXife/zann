@@ -72,9 +72,12 @@ async fn shared_accounts_need_one_device_password_and_keep_cache_on_personal_pol
             .unwrap();
         let account_client = client(root.path(), credentials.clone());
         let target = account_client.configured_target(Some(&storage_a)).unwrap();
-        assert!(
-            account_client.account_identity(&target).is_err(),
-            "no account KDF required"
+        assert_eq!(
+            runtime
+                .block_on(account_client.account_key_requirement(&target, operation()))
+                .unwrap(),
+            AccountKeyOrigin::LocalCacheKey,
+            "shared-only accounts use a local cache key without an account encryption password"
         );
         // Crash/failed keyring CAS before publication must not pin a lost random key.
         let unfinished = runtime
