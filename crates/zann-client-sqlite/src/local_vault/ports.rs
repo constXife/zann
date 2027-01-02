@@ -6,8 +6,8 @@ use std::path::{Component, Path};
 use std::sync::Arc;
 
 use zann_client::app::local::{LocalError, LocalResult};
-use zann_client::config::{CredentialStore, LegacyCredentialSource};
-use zann_client::credentials::{OsCredentialStore, OsLegacyCredentialSource};
+use zann_client::config::CredentialStore;
+use zann_client::credentials::OsCredentialStore;
 use zann_db::SqliteFileLocation;
 use zann_keystore::{default_authenticator, default_keystore, default_secret_store};
 pub use zann_keystore::{
@@ -33,9 +33,6 @@ pub struct LocalVaultPorts {
     pub authenticator: Arc<dyn HardwareAuthenticator>,
     /// Holds remote session tokens referenced by Config v2.
     pub credentials: Arc<dyn CredentialStore>,
-    /// Read-only source of pre-Config-v2 CLI tokens, consulted only while a
-    /// legacy config is being migrated.
-    pub legacy_credentials: Arc<dyn LegacyCredentialSource>,
 }
 
 impl LocalVaultPorts {
@@ -65,7 +62,6 @@ impl LocalVaultPorts {
             backup_keys,
             authenticator: default_authenticator().into(),
             credentials: Arc::new(OsCredentialStore::new(secret_store)),
-            legacy_credentials: Arc::new(OsLegacyCredentialSource::system_default()),
         }
     }
 }

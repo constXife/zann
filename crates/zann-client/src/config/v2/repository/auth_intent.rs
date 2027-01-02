@@ -30,7 +30,6 @@ impl ConfigRepository {
         let primary_path = self.paths.config();
         let primary_bytes = read_file(&primary_path, "read config for password-login anchor")?;
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         resolve_login_anchor_from_config(
             credential_profile_anchor_repository_binding(self.paths.root())?,
             byte_digest(&primary_bytes),
@@ -104,7 +103,6 @@ impl ConfigRepository {
         let primary_path = self.paths.config();
         let primary_bytes = read_file(&primary_path, "rebase password-login source")?;
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let repository_binding = credential_profile_anchor_repository_binding(self.paths.root())?;
         ensure_login_anchor_matches(
             anchor,
@@ -204,7 +202,6 @@ impl ConfigRepository {
         let primary_path = self.paths.config();
         let primary_bytes = read_file(&primary_path, "read config for authentication intent")?;
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let source_digest = byte_digest(&primary_bytes);
         ensure_credential_profile_anchor_matches(
             anchor,

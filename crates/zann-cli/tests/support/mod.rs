@@ -51,21 +51,10 @@ impl CredentialStore for MemoryStore {
         Ok(())
     }
 }
-struct NoLegacy;
-impl LegacyCredentialSource for NoLegacy {
-    fn get(
-        &self,
-        _: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        Ok(None)
-    }
-}
 pub fn configuration(root: &std::path::Path) -> (ConfigRepository, Arc<MemoryStore>, ClientId) {
     let repository = ConfigRepository::new(ClientPaths::new(root));
     let store = Arc::new(MemoryStore::default());
     let client = ClientId::new("cli").expect("client ID");
-    repository
-        .initialize(&client, store.as_ref(), &NoLegacy)
-        .expect("initialize");
+    repository.initialize(store.as_ref()).expect("initialize");
     (repository, store, client)
 }

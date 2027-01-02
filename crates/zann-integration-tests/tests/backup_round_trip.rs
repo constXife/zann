@@ -10,10 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use zann_client::app::local::{BackupImportOptions, ItemCreate, LocalVaultService};
-use zann_client::config::{
-    CredentialId, CredentialPortError, CredentialSecret, CredentialStore, LegacyCredentialLocator,
-    LegacyCredentialSource,
-};
+use zann_client::config::{CredentialId, CredentialPortError, CredentialSecret, CredentialStore};
 use zann_client_sqlite::local_vault::{LocalVault, LocalVaultPorts};
 
 #[derive(Default)]
@@ -39,14 +36,6 @@ impl CredentialStore for Credentials {
         Ok(())
     }
 }
-impl LegacyCredentialSource for Credentials {
-    fn get(
-        &self,
-        _: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        Ok(None)
-    }
-}
 fn tempdir() -> tempfile::TempDir {
     tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
 }
@@ -61,8 +50,7 @@ fn open_with_credentials(root: &Path, credentials: Arc<Credentials>) -> Arc<Loca
             backup_keys: Arc::new(zann_keystore::UnsupportedBiometricKeys),
             keystore: Arc::new(zann_keystore::UnsupportedKeystore),
             authenticator: Arc::new(zann_keystore::UnsupportedAuthenticator),
-            credentials: credentials.clone(),
-            legacy_credentials: credentials,
+            credentials,
         },
     )
     .unwrap()

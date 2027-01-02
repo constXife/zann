@@ -1,11 +1,9 @@
 //! OS-managed secret storage and remembered-unlock support.
 //!
 //! [`SecretStore`] is the generic service/account boundary. Its physical
-//! keyring namespace is deliberately disjoint from historical entries.
-//! [`LegacySecretSource`] is the read-only compatibility boundary for those
-//! entries, while the older [`Keystore`] API remains the compatibility adapter
-//! for the device wrapping key (DWK) stored under the stable `zann` / `dwk`
-//! identifiers.
+//! keyring namespace is deliberately disjoint from the older [`Keystore`] API,
+//! which remains the adapter for the device wrapping key (DWK) stored under
+//! the stable `zann` / `dwk` identifiers.
 
 mod biometric_keys;
 pub use biometric_keys::*;
@@ -143,25 +141,6 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, service: &str, account: &str) -> Result<(), KeystoreError>;
 }
 
-/// Read-only access to an entry written with keyring-rs' historical
-/// `service` / `account` mapping.
-///
-/// This compatibility boundary is intentionally separate from [`SecretStore`]:
-/// generic callers cannot write or delete a legacy CLI credential or the
-/// device wrapping key by choosing the same logical tuple.
-pub trait LegacySecretSource: Send + Sync {
-    /// Validate a legacy namespace without reading the OS store.
-    fn validate_legacy_namespace(&self, service: &str, account: &str) -> Result<(), KeystoreError> {
-        validate_secret_store_namespace(service, account)
-    }
-
-    fn get_legacy(
-        &self,
-        service: &str,
-        account: &str,
-    ) -> Result<Option<SecretValue>, KeystoreError>;
-}
-
 /// Compatibility API for the device wrapping key.
 pub trait Keystore: Send + Sync {
     fn status(&self) -> KeystoreStatus;
@@ -196,7 +175,7 @@ pub use remembered::{HardwareKeyEntry, RememberedUnlock, UnlockError, UnlockSour
     feature = "secret-store",
     any(target_os = "macos", target_os = "windows", target_os = "linux")
 ))]
-pub use keyring_store::{KeyringKeystore, KeyringLegacySecretSource, KeyringSecretStore};
+pub use keyring_store::{KeyringKeystore, KeyringSecretStore};
 pub use unsupported::UnsupportedKeystore;
 
 #[cfg(any(
@@ -225,25 +204,6 @@ pub fn default_secret_store() -> Box<dyn SecretStore> {
     ))]
     {
         Box::new(KeyringSecretStore::new())
-    }
-    #[cfg(not(all(
-        feature = "secret-store",
-        any(target_os = "macos", target_os = "windows", target_os = "linux")
-    )))]
-    {
-        Box::new(UnsupportedKeystore)
-    }
-}
-
-/// Select the read-only historical keyring adapter for the current platform.
-#[must_use]
-pub fn default_legacy_secret_source() -> Box<dyn LegacySecretSource> {
-    #[cfg(all(
-        feature = "secret-store",
-        any(target_os = "macos", target_os = "windows", target_os = "linux")
-    ))]
-    {
-        Box::new(KeyringLegacySecretSource::new())
     }
     #[cfg(not(all(
         feature = "secret-store",
@@ -291,10 +251,6 @@ mod tests {
         ));
         assert!(matches!(
             SecretStore::get(&keystore, "service", "account"),
-            Err(KeystoreError::Unsupported)
-        ));
-        assert!(matches!(
-            LegacySecretSource::get_legacy(&keystore, "service", "account"),
             Err(KeystoreError::Unsupported)
         ));
     }

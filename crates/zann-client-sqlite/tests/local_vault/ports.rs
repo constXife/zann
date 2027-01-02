@@ -6,10 +6,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use crate::support::CanonicalTempDir;
-use zann_client::config::{
-    CredentialId, CredentialPortError, CredentialSecret, CredentialStore, LegacyCredentialLocator,
-    LegacyCredentialSource,
-};
+use zann_client::config::{CredentialId, CredentialPortError, CredentialSecret, CredentialStore};
 use zann_client_sqlite::local_vault::{open_vault_at_path, LocalVaultPorts};
 use zann_keystore::{UnsupportedAuthenticator, UnsupportedKeystore};
 
@@ -49,32 +46,12 @@ impl CredentialStore for MemoryCredentials {
     }
 }
 
-/// The CLI keyring entry the `cli-keyring` config fixture refers to.
-struct LegacyCliToken;
-
-impl LegacyCredentialSource for LegacyCliToken {
-    fn get(
-        &self,
-        locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        Ok(
-            (locator.cli_keyring_account().as_deref() == Some("access::cli::manual"))
-                .then(|| CredentialSecret::new("test-legacy-access-token".to_owned()).unwrap()),
-        )
-    }
-}
-
 #[cfg(unix)]
 #[test]
-fn injected_credential_ports_migrate_a_legacy_token_under_a_symlinked_container() {
+fn injected_credential_ports_open_a_vault_under_a_symlinked_container() {
     let temp = CanonicalTempDir::new();
     let container = temp.join("container");
     fs::create_dir_all(container.join("vault")).expect("container");
-    fs::write(
-        container.join("vault/config.json"),
-        include_bytes!("../../../../tests/fixtures/client-config/v1/cli-keyring.json"),
-    )
-    .expect("legacy config");
     std::os::unix::fs::symlink(&container, temp.join("container-link")).expect("symlink");
     let credentials = Arc::new(MemoryCredentials::default());
     let ports = LocalVaultPorts {
@@ -82,30 +59,16 @@ fn injected_credential_ports_migrate_a_legacy_token_under_a_symlinked_container(
         keystore: Arc::new(UnsupportedKeystore),
         authenticator: Arc::new(UnsupportedAuthenticator),
         credentials: credentials.clone(),
-        legacy_credentials: Arc::new(LegacyCliToken),
     };
 
     let core = open_vault_at_path(&temp.join("container-link/vault/local.sqlite"), ports)
         .expect("open through the symlinked container");
-    // The fixture's server is unreachable, so the account cannot confirm the
-    // master password and nothing is created; the legacy config is migrated
-    // before that check.
     assert!(
         core.initialize_master_password("new device password".into())
             .expect("device password is independent of server auth")
             .unlocked
     );
-    assert!(
-        core.enroll_account_key("account encryption password".into())
-            .is_err(),
-        "account key enrollment still requires a live server proof"
-    );
     assert!(core.app_status().expect("status").initialized);
-
-    assert_eq!(credentials.secrets(), ["test-legacy-access-token"]);
-    let config = fs::read_to_string(container.join("vault/client-config.json")).expect("config");
-    assert!(
-        !config.contains("test-legacy-access-token"),
-        "the token belongs to the injected store, never the config"
-    );
+    assert!(credentials.secrets().is_empty());
+    assert!(container.join("vault/client-config.json").is_file());
 }

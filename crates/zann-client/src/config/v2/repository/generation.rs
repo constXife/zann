@@ -24,7 +24,6 @@ impl ConfigRepository {
         }
         let source_primary_bytes = read_file(&primary_path, "read config for profile anchor")?;
         let config = parse_config(&primary_path, &source_primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         resolve_credential_profile_anchor_from_config(
             credential_profile_anchor_repository_binding(self.paths.root())?,
             byte_digest(&source_primary_bytes),
@@ -46,7 +45,6 @@ impl ConfigRepository {
         let primary_path = self.paths.config();
         let primary_bytes = read_file(&primary_path, "authorize stored session generation")?;
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let repository_binding = credential_profile_anchor_repository_binding(self.paths.root())?;
         let source_digest = byte_digest(&primary_bytes);
         if config.revision != anchor.source_revision {
@@ -103,7 +101,6 @@ impl ConfigRepository {
             });
         }
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let repository_binding = credential_profile_anchor_repository_binding(self.paths.root())?;
         let source_digest = byte_digest(&primary_bytes);
         Ok(Arc::new(authorized_target_generation(
@@ -146,7 +143,6 @@ impl ConfigRepository {
             let primary_path = self.paths.config();
             let primary_bytes = read_file(&primary_path, "validate sync commit generation")?;
             let config = parse_config(&primary_path, &primary_bytes)?;
-            self.ensure_legacy_unchanged(&config)?;
             let repository_binding =
                 credential_profile_anchor_repository_binding(self.paths.root())?;
             if repository_binding != generation.repository_binding_digest {
@@ -215,7 +211,6 @@ impl ConfigRepository {
         let source_primary_bytes =
             read_file(&primary_path, "read config for master-key fingerprint bind")?;
         let mut config = parse_config(&primary_path, &source_primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         ensure_credential_profile_anchor_matches(
             anchor,
             &credential_profile_anchor_repository_binding(self.paths.root())?,

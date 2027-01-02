@@ -2,7 +2,6 @@ mod client_workflow_support;
 mod support;
 
 use axum::http::{Method, StatusCode};
-use base64::Engine;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde_json::json;
 use sqlx_core::pool::PoolOptions;
@@ -119,7 +118,7 @@ async fn personal_push_verifies_payload_pairs_and_never_advances_pull_cursor() {
         .await;
     assert_eq!(status, StatusCode::OK, "create push: {created:?}");
     assert_eq!(created["applied"].as_array().map(Vec::len), Some(1));
-    assert_eq!(cursor_seq(&created["new_cursor"]), 0);
+    assert!(created.get("new_cursor").is_none());
     let base_seq = created["applied_changes"][0]["seq"]
         .as_i64()
         .expect("create sequence");
@@ -753,7 +752,7 @@ async fn shared_push_treats_a_wrong_vault_item_as_missing_without_mutation() {
     let conflicts = response["conflicts"].as_array().expect("conflicts");
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0]["reason"], "missing_item");
-    assert_eq!(cursor_seq(&response["new_cursor"]), 0);
+    assert!(response.get("new_cursor").is_none());
 
     let after = sqlx_core::query::query::<Postgres>(
         "SELECT version, payload_enc, checksum FROM items WHERE id = $1 AND vault_id = $2",
@@ -1130,7 +1129,7 @@ async fn shared_initial_pull_honors_page_limit_and_advances_cursor() {
         .await;
     assert_eq!(status, StatusCode::OK, "restore item: {restored:?}");
     assert_eq!(restored["conflicts"].as_array().map(Vec::len), Some(0));
-    assert_eq!(cursor_seq(&restored["new_cursor"]), 0);
+    assert!(restored.get("new_cursor").is_none());
 
     let (status, first_page) = app
         .send_json(
@@ -1323,7 +1322,7 @@ async fn shared_push_reports_a_generation_collision_as_a_conflict() {
     let conflicts = response["conflicts"].as_array().expect("conflicts");
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0]["reason"], "generation_conflict");
-    assert_eq!(cursor_seq(&response["new_cursor"]), 0);
+    assert!(response.get("new_cursor").is_none());
 
     let version: i64 =
         sqlx_core::query::query::<Postgres>("SELECT version FROM items WHERE id = $1")
@@ -2711,16 +2710,6 @@ async fn update_item_type_for_trigger_test(
     .execute(&mut **tx)
     .await
     .expect("stage item type update");
-}
-
-fn cursor_seq(value: &serde_json::Value) -> i64 {
-    let encoded = value.as_str().expect("encoded cursor");
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .expect("base64 cursor");
-    serde_json::from_slice::<serde_json::Value>(&bytes).expect("cursor json")["seq"]
-        .as_i64()
-        .expect("cursor seq")
 }
 
 async fn setup_legacy_schema() -> PgPool {

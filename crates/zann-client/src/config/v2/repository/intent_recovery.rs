@@ -203,7 +203,6 @@ impl ConfigRepository {
         }
         let primary_bytes = read_file(&primary_path, "read config for auth recovery")?;
         let config = parse_config(&primary_path, &primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let digest = byte_digest(&primary_bytes);
         if config.revision == intent.source.revision && digest == intent.source.raw_digest {
             if intent.operation.login_method().is_some() {

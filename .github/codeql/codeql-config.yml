@@ -16,6 +16,5 @@ paths-ignore:
   - "apps/cosmic/tests/**"
   # Inline test modules. The convention is `src/**/tests.rs` (see AGENTS.md).
   - "**/tests.rs"
-  # Performance tooling and the stub server, neither of which is shipped.
+  # Performance tooling, which is not shipped.
   - "loadtest/**"
-  - "tools/mock-server/**"

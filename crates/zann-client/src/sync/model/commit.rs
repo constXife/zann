@@ -509,13 +509,12 @@ impl fmt::Debug for PushCommitChange {
     }
 }
 
-/// Atomic push commit. The server head is an observation, never a pull cursor.
+/// Atomic push commit.
 #[derive(Debug)]
 pub struct PushCommitPlan {
     pub(super) scope: SyncScope,
     pub(super) expected_cursor: Option<SyncCursor>,
     pub(super) expected_last_seq: Option<SyncSeq>,
-    pub(super) server_head_hint: SyncCursor,
     pub(super) changes: Vec<PushCommitChange>,
 }
 
@@ -524,7 +523,6 @@ impl PushCommitPlan {
         scope: SyncScope,
         expected_cursor: Option<SyncCursor>,
         expected_last_seq: Option<SyncSeq>,
-        server_head_hint: SyncCursor,
         changes: Vec<PushCommitChange>,
     ) -> Result<Self, SyncModelError> {
         if changes.is_empty() || changes.len() > MAX_PENDING_CHANGES {
@@ -544,7 +542,6 @@ impl PushCommitPlan {
             scope,
             expected_cursor,
             expected_last_seq,
-            server_head_hint,
             changes,
         })
     }
@@ -565,11 +562,6 @@ impl PushCommitPlan {
     }
 
     #[must_use]
-    pub fn server_head_hint(&self) -> &SyncCursor {
-        &self.server_head_hint
-    }
-
-    #[must_use]
     pub fn changes(&self) -> &[PushCommitChange] {
         &self.changes
     }
@@ -578,26 +570,17 @@ impl PushCommitPlan {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PushCommitReceipt {
     pub(super) pending_deleted: usize,
-    pub(super) server_head_hint: SyncCursor,
 }
 
 impl PushCommitReceipt {
     #[must_use]
-    pub fn new(pending_deleted: usize, server_head_hint: SyncCursor) -> Self {
-        Self {
-            pending_deleted,
-            server_head_hint,
-        }
+    pub fn new(pending_deleted: usize) -> Self {
+        Self { pending_deleted }
     }
 
     #[must_use]
     pub fn pending_deleted(&self) -> usize {
         self.pending_deleted
-    }
-
-    #[must_use]
-    pub fn server_head_hint(&self) -> &SyncCursor {
-        &self.server_head_hint
     }
 }
 

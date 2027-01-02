@@ -215,26 +215,6 @@ impl RememberedUnlock {
         }
     }
 
-    /// Move a device key that an older version left in a settings file into the
-    /// keystore. Returns whether the caller still has a usable remembered
-    /// unlock: on failure there is nowhere safe to keep the key, so the state
-    /// is cleared rather than left readable on disk.
-    pub fn adopt_legacy_dwk(
-        &mut self,
-        keystore: &dyn Keystore,
-        legacy_dwk: &str,
-    ) -> Result<(), UnlockError> {
-        use base64::Engine;
-        let result = b64()
-            .decode(legacy_dwk)
-            .map_err(|err| corrupt(err.to_string()))
-            .and_then(|dwk| keystore.store_dwk(&dwk).map_err(UnlockError::from));
-        if result.is_err() {
-            self.wrapped_master_key = None;
-        }
-        result
-    }
-
     // -- Hardware keys ----------------------------------------------------
 
     pub fn remove_hardware_key(&mut self, credential_id: &str) {
@@ -253,21 +233,12 @@ mod tests {
 
     struct FakeKeystore {
         stored: Mutex<Option<Vec<u8>>>,
-        broken: bool,
     }
 
     impl FakeKeystore {
         fn working() -> Self {
             Self {
                 stored: Mutex::new(None),
-                broken: false,
-            }
-        }
-
-        fn broken() -> Self {
-            Self {
-                stored: Mutex::new(None),
-                broken: true,
             }
         }
     }
@@ -275,7 +246,7 @@ mod tests {
     impl Keystore for FakeKeystore {
         fn status(&self) -> crate::KeystoreStatus {
             crate::KeystoreStatus {
-                supported: !self.broken,
+                supported: true,
                 biometrics_available: false,
                 reason: None,
                 message: None,
@@ -283,17 +254,11 @@ mod tests {
         }
 
         fn store_dwk(&self, dwk: &[u8]) -> Result<(), KeystoreError> {
-            if self.broken {
-                return Err(KeystoreError::Unsupported);
-            }
             *self.stored.lock().unwrap() = Some(dwk.to_vec());
             Ok(())
         }
 
         fn load_dwk(&self) -> Result<Option<Vec<u8>>, KeystoreError> {
-            if self.broken {
-                return Err(KeystoreError::Unsupported);
-            }
             Ok(self.stored.lock().unwrap().clone())
         }
 
@@ -347,40 +312,6 @@ mod tests {
         remembered.forget_keystore(&keystore).expect("forget");
         assert!(remembered.wrapped_master_key.is_none());
         assert_eq!(keystore.load_dwk().unwrap(), None);
-        assert!(!remembered.is_armed());
-    }
-
-    #[test]
-    fn adopting_a_legacy_key_keeps_the_unlock_working() {
-        use base64::Engine;
-        let keystore = FakeKeystore::working();
-        let dwk = [3u8; 32];
-        let mut remembered = RememberedUnlock {
-            wrapped_master_key: Some(wrap(&dwk, &MASTER).expect("wrap")),
-            ..RememberedUnlock::default()
-        };
-
-        remembered
-            .adopt_legacy_dwk(&keystore, &b64().encode(dwk))
-            .expect("adopt");
-        assert_eq!(
-            remembered.unlock_with_keystore(&keystore).expect("unlock"),
-            MASTER
-        );
-    }
-
-    #[test]
-    fn a_legacy_key_with_nowhere_to_go_is_dropped_rather_than_kept() {
-        use base64::Engine;
-        let dwk = [3u8; 32];
-        let mut remembered = RememberedUnlock {
-            wrapped_master_key: Some(wrap(&dwk, &MASTER).expect("wrap")),
-            ..RememberedUnlock::default()
-        };
-
-        let result = remembered.adopt_legacy_dwk(&FakeKeystore::broken(), &b64().encode(dwk));
-        assert!(result.is_err());
-        assert!(remembered.wrapped_master_key.is_none());
         assert!(!remembered.is_armed());
     }
 

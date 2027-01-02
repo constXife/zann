@@ -16,7 +16,6 @@ pub use zann_crypto::SecretKey;
 pub use crate::config::{
     ClientId, ClientPaths, ConfigIdentity, ConfigKdfParams, ConnectionId, CredentialId,
     CredentialPortError, CredentialPortErrorKind, CredentialSecret, CredentialStore,
-    LegacyCredentialSource,
 };
 use crate::config::{ConfigError, ConfigRepository};
 use crate::remote::auth::AuthHttpTransport;
@@ -268,16 +267,9 @@ impl AppClient {
         }
     }
 
-    pub fn initialize(
-        &self,
-        legacy_credentials: &dyn LegacyCredentialSource,
-    ) -> Result<(), crate::config::ConfigError> {
+    pub fn initialize(&self) -> Result<(), crate::config::ConfigError> {
         self.repository
-            .initialize(
-                &self.client_id,
-                self.credential_store.as_ref(),
-                legacy_credentials,
-            )
+            .initialize(self.credential_store.as_ref())
             .map(|_| ())
     }
 
@@ -1394,17 +1386,6 @@ mod tests {
         assert!(pending_factory.dropped.load(Ordering::Acquire));
     }
 
-    struct NoLegacyCredentials;
-
-    impl LegacyCredentialSource for NoLegacyCredentials {
-        fn get(
-            &self,
-            _locator: &crate::config::LegacyCredentialLocator,
-        ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-            Ok(None)
-        }
-    }
-
     const CONNECTION_NAME: &str = "Remote";
 
     fn trusting_client(dir: &tempfile::TempDir) -> AppClient {
@@ -1418,8 +1399,7 @@ mod tests {
             SessionClient::new(ClientId::new("app-client-test").expect("valid client id")),
             database,
         );
-        app.initialize(&NoLegacyCredentials)
-            .expect("initialize config");
+        app.initialize().expect("initialize config");
         app
     }
 

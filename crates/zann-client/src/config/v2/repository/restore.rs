@@ -23,12 +23,10 @@ impl ConfigRepository {
         }
         let backup_bytes = read_file(&backup_path, "read config backup")?;
         let mut restored = parse_config(&backup_path, &backup_bytes)?;
-        self.ensure_legacy_unchanged(&restored)?;
 
         match read_file(&self.paths.config(), "read config") {
             Ok(bytes) => match parse_config(&self.paths.config(), &bytes) {
                 Ok(current) => {
-                    self.ensure_legacy_unchanged(&current)?;
                     restored.revision = current
                         .revision
                         .max(restored.revision)
@@ -85,7 +83,6 @@ impl ConfigRepository {
         }
         let previous_bytes = read_file(&primary_path, "read config")?;
         let mut config = parse_config(&primary_path, &previous_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         if let Some(expected) = expected_revision {
             if config.revision != expected {
                 return Err(ConfigError::RevisionConflict {
@@ -124,7 +121,6 @@ impl ConfigRepository {
         &self,
     ) -> Result<BTreeSet<CredentialId>, ConfigError> {
         let primary = self.read_primary()?;
-        self.ensure_legacy_unchanged(&primary)?;
         let mut referenced = referenced_credential_ids(&primary);
         if let Some((backup, _)) =
             self.read_optional_durable_config_with_digest(&self.paths.backup())?
@@ -153,7 +149,6 @@ impl ConfigRepository {
         }
         let bytes = read_file(path, "read durable config generation")?;
         let config = parse_config(path, &bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         Ok(Some((config, byte_digest(&bytes))))
     }
 
@@ -164,23 +159,6 @@ impl ConfigRepository {
         }
         let bytes = read_file(&path, "read config")?;
         parse_config(&path, &bytes)
-    }
-
-    pub(in crate::config::v2) fn ensure_legacy_unchanged(
-        &self,
-        config: &ConfigV2,
-    ) -> Result<(), ConfigError> {
-        let Some(migration) = &config.migration else {
-            return Ok(());
-        };
-        let actual = LegacyInput::read(&self.paths)?.digest;
-        if migration.source_digest != actual {
-            return Err(ConfigError::LegacyDiverged {
-                expected: migration.source_digest.clone(),
-                actual,
-            });
-        }
-        Ok(())
     }
 
     pub(in crate::config::v2) fn complete_pending_restore_locked(&self) -> Result<(), ConfigError> {

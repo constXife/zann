@@ -11,16 +11,11 @@ fn old_primary_backup_and_embedded_journals_leave_every_file_unchanged() {
         "client-config.restore.json",
         "client-config.credential-intent.json",
         "client-auth.intent.json",
-        "config.json",
     ] {
         let root = CanonicalTempDir::new();
         let path = root.join(name);
         let database = root.join("local.sqlite");
-        let old = if name == "config.json" {
-            br#"{"contexts":{"old":{"addr":"https://test.invalid","storage_id":"old"}}}"#.as_slice()
-        } else {
-            br#"{"candidate":{"connections":{"old":{"metadata":{"address":"https://test.invalid","storage_id":null,"expected_master_key_fp":null}}}}}"#.as_slice()
-        };
+        let old = br#"{"candidate":{"connections":{"old":{"metadata":{"address":"https://test.invalid","storage_id":null,"expected_master_key_fp":null}}}}}"#.as_slice();
         std::fs::write(&path, old).unwrap();
         // A database-open attempt would fail on this file; the format error
         // must win before SQLite can touch or replace it.

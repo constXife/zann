@@ -81,41 +81,6 @@ impl CredentialTransactionOutcome {
     }
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct LegacyCredentialLocator {
-    pub connection_name: String,
-    pub profile_name: String,
-    pub kind: CredentialKind,
-}
-
-impl LegacyCredentialLocator {
-    pub fn cli_keyring_account(&self) -> Option<String> {
-        if self.connection_name.contains("::") || self.profile_name.contains("::") {
-            return None;
-        }
-        let kind = match self.kind {
-            CredentialKind::Access => "access",
-            CredentialKind::ServiceAccount => "service",
-            CredentialKind::Refresh => return None,
-        };
-        Some(format!(
-            "{kind}::{}::{}",
-            self.connection_name, self.profile_name
-        ))
-    }
-}
-
-/// Matching behavior of the historical credential backend.
-///
-/// Windows Credential Manager identifies generic credentials by a
-/// case-insensitive target name. Other supported legacy backends use the
-/// exact service/account tuple.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LegacyCredentialAccountSemantics {
-    Exact,
-    WindowsCaseInsensitive,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CredentialPortErrorKind {
     Cancelled,
@@ -172,31 +137,6 @@ pub trait CredentialStore: Send + Sync {
 
     /// Deletes a credential if present. Implementations must treat a missing id as success.
     fn delete(&self, credential_id: &CredentialId) -> Result<(), CredentialPortError>;
-}
-
-pub trait LegacyCredentialSource: Send + Sync {
-    fn account_semantics(&self) -> LegacyCredentialAccountSemantics {
-        LegacyCredentialAccountSemantics::Exact
-    }
-
-    /// Whether the source verifies that the physical entry it read retains
-    /// the exact requested legacy target and account metadata.
-    fn verifies_exact_account_identity(&self) -> bool {
-        matches!(
-            self.account_semantics(),
-            LegacyCredentialAccountSemantics::Exact
-        )
-    }
-
-    /// Validate a legacy locator without reading the credential backend.
-    fn validate(&self, _locator: &LegacyCredentialLocator) -> Result<(), CredentialPortError> {
-        Ok(())
-    }
-
-    fn get(
-        &self,
-        locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError>;
 }
 
 #[derive(Debug, Error)]
@@ -304,36 +244,8 @@ pub enum ConfigError {
     RecoveryRequired { path: PathBuf, revision: u64 },
     #[error("config is busy: lock {path} was not acquired within {timeout_ms}ms")]
     Busy { path: PathBuf, timeout_ms: u64 },
-    #[error("legacy config changed after migration (expected {expected}, found {actual})")]
-    LegacyDiverged { expected: String, actual: String },
-    #[error("unsafe secret-like legacy field at {path}")]
-    UnsafeLegacyField { path: String },
-    #[error("reserved extension key {key} at {path}")]
-    ReservedExtension { path: String, key: String },
-    #[error("unknown legacy credential field at {path}")]
-    UnknownLegacyCredentialField { path: String },
     #[error("invalid config at {path}: {reason}")]
     InvalidConfig { path: String, reason: String },
-    #[error(
-        "trust conflict for {address}: config has {config_fingerprint}, known_hosts has {known_hosts_fingerprint}"
-    )]
-    TrustConflict {
-        address: String,
-        config_fingerprint: String,
-        known_hosts_fingerprint: String,
-    },
-    #[error("legacy credential source failed for {locator:?}: {source}")]
-    CredentialSource {
-        locator: LegacyCredentialLocator,
-        #[source]
-        source: CredentialPortError,
-    },
-    #[error("invalid credential secret for {locator:?}: {source}")]
-    InvalidCredentialSecret {
-        locator: LegacyCredentialLocator,
-        #[source]
-        source: CredentialSecretError,
-    },
     #[error("credential store {operation} failed for {credential_id}: {source}")]
     CredentialStore {
         operation: &'static str,
@@ -341,20 +253,6 @@ pub enum ConfigError {
         #[source]
         source: CredentialPortError,
     },
-    #[error("inline and external credentials disagree for {locator:?}")]
-    CredentialConflict { locator: LegacyCredentialLocator },
-    #[error(
-        "legacy credential locators {first:?} and {second:?} collide on keyring account {account}"
-    )]
-    LegacyCredentialAccountConflict {
-        account: String,
-        first: Box<LegacyCredentialLocator>,
-        second: Box<LegacyCredentialLocator>,
-    },
-    #[error(
-        "legacy credential locator cannot be represented safely in the CLI keyring: {locator:?}"
-    )]
-    AmbiguousLegacyCredentialAccount { locator: LegacyCredentialLocator },
     #[error("credential id {credential_id} already contains a different secret")]
     CredentialIdConflict { credential_id: CredentialId },
     #[error("credential store did not verify credential {credential_id}")]
@@ -370,11 +268,6 @@ pub enum ConfigError {
         #[source]
         source: Box<ConfigError>,
         warnings: Vec<CredentialTransactionWarning>,
-    },
-    #[error("legacy credential profile {profile_name} in {connection_name} has no resolvable credential")]
-    MissingCredential {
-        connection_name: String,
-        profile_name: String,
     },
     #[error("invalid {kind} identifier: {value}")]
     InvalidIdentifier { kind: &'static str, value: String },

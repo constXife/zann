@@ -94,7 +94,6 @@ pub(super) async fn commit_push_in(
     Ok(PushReceipt {
         applied,
         pending_deleted: commit.outcomes.len(),
-        server_head_hint: commit.server_head_hint.clone(),
         last_seq: commit.expected_last_seq,
     })
 }

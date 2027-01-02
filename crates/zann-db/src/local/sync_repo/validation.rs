@@ -73,7 +73,11 @@ pub(super) fn validate_pull_change(
 
 pub(super) fn validate_push(commit: &PushCommit) -> Result<(), LocalSyncError> {
     validate_scope(commit.scope)?;
-    validate_cursors(commit.expected_cursor.as_deref(), &commit.server_head_hint)?;
+    validate_optional_bounded(
+        commit.expected_cursor.as_deref(),
+        MAX_CURSOR_BYTES,
+        "expected cursor is outside the supported range",
+    )?;
     validate_last_seq(
         commit.expected_last_seq,
         "expected last sequence is invalid",

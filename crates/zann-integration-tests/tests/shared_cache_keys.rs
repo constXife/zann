@@ -335,8 +335,7 @@ fn open_shared(
             backup_keys: Arc::new(zann_keystore::UnsupportedBiometricKeys),
             keystore,
             authenticator: Arc::new(zann_keystore::UnsupportedAuthenticator),
-            credentials: credentials.clone(),
-            legacy_credentials: credentials,
+            credentials,
         },
     )
     .unwrap()

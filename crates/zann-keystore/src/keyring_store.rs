@@ -9,7 +9,7 @@ use native::OsKeyringBackend;
 
 use crate::{
     validate_secret_store_namespace, Keystore, KeystoreError, KeystoreStatus, KeystoreStatusReason,
-    LegacySecretSource, SecretStore, SecretValue,
+    SecretStore, SecretValue,
 };
 
 const WINDOWS_SECRET_MAX_UTF16_BYTES: usize = 2560;
@@ -359,57 +359,6 @@ impl SecretStore for KeyringSecretStore {
     }
 }
 
-/// Read-only adapter for entries created with keyring-rs' historical default
-/// mapping. It is intentionally not a [`SecretStore`].
-#[derive(Clone)]
-pub struct KeyringLegacySecretSource {
-    backend: Arc<dyn KeyringBackend>,
-}
-
-impl KeyringLegacySecretSource {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[cfg(test)]
-    fn with_backend(backend: Arc<dyn KeyringBackend>) -> Self {
-        Self { backend }
-    }
-}
-
-impl Default for KeyringLegacySecretSource {
-    fn default() -> Self {
-        Self {
-            backend: Arc::new(OsKeyringBackend),
-        }
-    }
-}
-
-impl LegacySecretSource for KeyringLegacySecretSource {
-    fn validate_legacy_namespace(&self, service: &str, account: &str) -> Result<(), KeystoreError> {
-        validate_keyring_namespace(
-            service,
-            account,
-            platform_namespace_limits(),
-            GenericNamespaceStrategy::VersionedService,
-        )
-    }
-
-    fn get_legacy(
-        &self,
-        service: &str,
-        account: &str,
-    ) -> Result<Option<SecretValue>, KeystoreError> {
-        self.validate_legacy_namespace(service, account)?;
-        match self.backend.get_legacy_password(service, account) {
-            Ok(secret) => Ok(Some(SecretValue::new(secret))),
-            Err(KeystoreError::NotFound) => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-}
-
 /// Compatibility adapter for the existing device-wrapping-key API.
 pub struct KeyringKeystore {
     backend: Arc<dyn KeyringBackend>,
@@ -744,33 +693,6 @@ mod tests {
             store.delete("zann", "DWK").unwrap();
             assert_eq!(keystore.load_dwk().unwrap(), Some(dwk.to_vec()));
         }
-    }
-
-    #[test]
-    fn legacy_reader_uses_only_the_historical_namespace() {
-        let backend = Arc::new(MemoryBackend::default());
-        let generic = KeyringSecretStore::with_backend_and_strategy(
-            backend.clone(),
-            GenericNamespaceStrategy::WindowsTarget,
-        );
-        let legacy = KeyringLegacySecretSource::with_backend(backend.clone());
-        backend.seed_legacy("zann-cli", "access::Prod::admin", "legacy-secret");
-        generic
-            .put(
-                "zann-cli",
-                "access::Prod::admin",
-                SecretValue::new("generic-secret"),
-            )
-            .unwrap();
-
-        assert_eq!(
-            legacy
-                .get_legacy("zann-cli", "access::Prod::admin")
-                .unwrap()
-                .expect("legacy value")
-                .expose_secret(),
-            "legacy-secret"
-        );
     }
 
     #[test]

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
@@ -15,34 +14,17 @@ use zann_client::config::{
     ActiveCredentialAfterRemoval, ClientId, ClientPaths, ConfigError, ConfigRepository, ConfigV2,
     ConnectionId, CredentialActivation, CredentialBundle, CredentialId, CredentialKind,
     CredentialPortError, CredentialSecret, CredentialStore, CredentialTransactionWarning,
-    LegacyCredentialAccountSemantics, LegacyCredentialLocator, LegacyCredentialSource,
     MasterKeyFingerprintBindingOutcome,
 };
-
-const EMPTY_V1: &str = include_str!("../../../tests/fixtures/client-config/v1/empty.json");
-const NULLABLE_IDENTITY_V1: &str =
-    include_str!("../../../tests/fixtures/client-config/v1/local-identity-nullable.json");
-const CLI_KEYRING_V1: &str =
-    include_str!("../../../tests/fixtures/client-config/v1/cli-keyring.json");
-const MALFORMED_V1: &str = include_str!("../../../tests/fixtures/client-config/v1/malformed.json");
 
 #[derive(Default)]
 struct MemoryCredentials {
     values: Mutex<BTreeMap<String, String>>,
     successful_writes: Mutex<BTreeMap<String, usize>>,
     write_attempt: AtomicUsize,
-    fail_on_attempt: AtomicUsize,
-    failed_once: AtomicBool,
 }
 
 impl MemoryCredentials {
-    fn fail_once_on(attempt: usize) -> Self {
-        Self {
-            fail_on_attempt: AtomicUsize::new(attempt),
-            ..Self::default()
-        }
-    }
-
     fn value(&self, id: &CredentialId) -> Option<String> {
         self.values
             .lock()
@@ -59,10 +41,6 @@ impl MemoryCredentials {
             .copied()
             .unwrap_or(0)
     }
-
-    fn len(&self) -> usize {
-        self.values.lock().expect("credential map lock").len()
-    }
 }
 
 impl CredentialStore for MemoryCredentials {
@@ -71,14 +49,7 @@ impl CredentialStore for MemoryCredentials {
         credential_id: &CredentialId,
         secret: &CredentialSecret,
     ) -> Result<(), CredentialPortError> {
-        let attempt = self.write_attempt.fetch_add(1, Ordering::SeqCst) + 1;
-        if attempt == self.fail_on_attempt.load(Ordering::SeqCst)
-            && !self.failed_once.swap(true, Ordering::SeqCst)
-        {
-            return Err(CredentialPortError::new(
-                "injected credential write failure",
-            ));
-        }
+        self.write_attempt.fetch_add(1, Ordering::SeqCst);
         self.values
             .lock()
             .map_err(|_| CredentialPortError::new("credential map lock poisoned"))?
@@ -115,189 +86,6 @@ impl CredentialStore for MemoryCredentials {
             .map_err(|_| CredentialPortError::new("credential map lock poisoned"))?
             .remove(credential_id.as_str());
         Ok(())
-    }
-}
-
-#[derive(Default)]
-struct MemoryLegacyCredentials {
-    values: BTreeMap<LegacyCredentialLocator, String>,
-}
-
-impl MemoryLegacyCredentials {
-    fn with(mut self, locator: LegacyCredentialLocator, secret: &str) -> Self {
-        self.values.insert(locator, secret.to_string());
-        self
-    }
-}
-
-impl LegacyCredentialSource for MemoryLegacyCredentials {
-    fn get(
-        &self,
-        locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        self.values
-            .get(locator)
-            .cloned()
-            .map(CredentialSecret::new)
-            .transpose()
-            .map_err(|error| CredentialPortError::new(error.to_string()))
-    }
-}
-
-#[derive(Default)]
-struct CountingLegacyCredentials {
-    reads: AtomicUsize,
-}
-
-impl LegacyCredentialSource for CountingLegacyCredentials {
-    fn get(
-        &self,
-        _locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(None)
-    }
-}
-
-struct WindowsLegacyCredentials {
-    reads: AtomicUsize,
-    verifies_exact_identity: bool,
-}
-
-impl WindowsLegacyCredentials {
-    fn verified() -> Self {
-        Self {
-            reads: AtomicUsize::new(0),
-            verifies_exact_identity: true,
-        }
-    }
-
-    fn unverified() -> Self {
-        Self {
-            reads: AtomicUsize::new(0),
-            verifies_exact_identity: false,
-        }
-    }
-}
-
-impl LegacyCredentialSource for WindowsLegacyCredentials {
-    fn account_semantics(&self) -> LegacyCredentialAccountSemantics {
-        LegacyCredentialAccountSemantics::WindowsCaseInsensitive
-    }
-
-    fn verifies_exact_account_identity(&self) -> bool {
-        self.verifies_exact_identity
-    }
-
-    fn get(
-        &self,
-        _locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(None)
-    }
-}
-
-#[derive(Default)]
-struct OversizedLegacyCredentials {
-    reads: AtomicUsize,
-}
-
-impl LegacyCredentialSource for OversizedLegacyCredentials {
-    fn get(
-        &self,
-        _locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        CredentialSecret::new("x".repeat(64 * 1024 + 1))
-            .map(Some)
-            .map_err(|error| CredentialPortError::new(error.to_string()))
-    }
-}
-
-struct MutatingCredentials {
-    inner: MemoryCredentials,
-    legacy_path: PathBuf,
-    replacement: String,
-    mutated: AtomicBool,
-    written_ids: Mutex<Vec<CredentialId>>,
-}
-
-impl MutatingCredentials {
-    fn new(legacy_path: PathBuf, replacement: &str) -> Self {
-        Self {
-            inner: MemoryCredentials::default(),
-            legacy_path,
-            replacement: replacement.to_string(),
-            mutated: AtomicBool::new(false),
-            written_ids: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn ids(&self) -> Vec<CredentialId> {
-        self.written_ids.lock().expect("written ids lock").clone()
-    }
-}
-
-impl CredentialStore for MutatingCredentials {
-    fn put(
-        &self,
-        credential_id: &CredentialId,
-        secret: &CredentialSecret,
-    ) -> Result<(), CredentialPortError> {
-        self.inner.put(credential_id, secret)?;
-        self.written_ids
-            .lock()
-            .map_err(|_| CredentialPortError::new("written ids lock poisoned"))?
-            .push(credential_id.clone());
-        if !self.mutated.swap(true, Ordering::SeqCst) {
-            fs::write(&self.legacy_path, self.replacement.as_bytes())
-                .map_err(|error| CredentialPortError::new(format!("mutate legacy: {error}")))?;
-        }
-        Ok(())
-    }
-
-    fn get(
-        &self,
-        credential_id: &CredentialId,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        self.inner.get(credential_id)
-    }
-
-    fn delete(&self, credential_id: &CredentialId) -> Result<(), CredentialPortError> {
-        self.inner.delete(credential_id)
-    }
-}
-
-struct PanicCredentialPorts;
-
-impl CredentialStore for PanicCredentialPorts {
-    fn put(
-        &self,
-        _credential_id: &CredentialId,
-        _secret: &CredentialSecret,
-    ) -> Result<(), CredentialPortError> {
-        panic!("credential store must not run while claiming an existing migration")
-    }
-
-    fn get(
-        &self,
-        _credential_id: &CredentialId,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        panic!("credential store must not run while claiming an existing migration")
-    }
-
-    fn delete(&self, _credential_id: &CredentialId) -> Result<(), CredentialPortError> {
-        panic!("credential store must not run while claiming an existing migration")
-    }
-}
-
-impl LegacyCredentialSource for PanicCredentialPorts {
-    fn get(
-        &self,
-        _locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        panic!("legacy credential source must not run while claiming an existing migration")
     }
 }
 
@@ -575,27 +363,9 @@ fn repository(temp: &TempDir) -> ConfigRepository {
     ConfigRepository::new(ClientPaths::new(temp.path()))
 }
 
-fn write_legacy(temp: &TempDir, contents: &str) -> Vec<u8> {
-    let bytes = contents.as_bytes().to_vec();
-    fs::write(temp.path().join("config.json"), &bytes).expect("write legacy fixture");
-    bytes
-}
-
 fn initialize_empty(repo: &ConfigRepository) {
-    repo.initialize(
-        &client_id("test"),
-        &MemoryCredentials::default(),
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("initialize empty config");
-}
-
-fn locator(connection: &str, profile: &str, kind: CredentialKind) -> LegacyCredentialLocator {
-    LegacyCredentialLocator {
-        connection_name: connection.to_string(),
-        profile_name: profile.to_string(),
-        kind,
-    }
+    repo.initialize(&MemoryCredentials::default())
+        .expect("initialize empty config");
 }
 
 fn canonical_config_bytes(config: &ConfigV2) -> Vec<u8> {
@@ -802,19 +572,13 @@ fn creates_an_empty_v2_without_implicit_paths() {
     let temp = TempDir::new().expect("tempdir");
     let repo = repository(&temp);
     let snapshot = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
+        .initialize(&MemoryCredentials::default())
         .expect("initialize");
 
     assert_eq!(snapshot.config().schema_version, 2);
     assert_eq!(snapshot.revision(), 0);
     assert!(snapshot.config().connections.is_empty());
-    let migration = snapshot.config().migration.as_ref().expect("absence guard");
-    assert_eq!(migration.source_format, "legacy-v1");
-    assert!(migration.claimed_clients.contains(&client_id("cli")));
+    assert!(snapshot.config().migration.is_none());
     assert!(repo.paths().config().exists());
     assert!(repo.paths().lock().exists());
     assert!(!repo.paths().backup().exists());
@@ -834,410 +598,8 @@ fn creates_an_empty_v2_without_implicit_paths() {
 }
 
 #[test]
-fn empty_initialization_guards_against_late_legacy_writers() {
+fn future_schema_is_never_downgraded() {
     let temp = TempDir::new().expect("tempdir");
-    let repo = repository(&temp);
-    let initialized = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("initialize without legacy files");
-    let before = fs::read(repo.paths().config()).expect("initial primary");
-
-    write_legacy(&temp, r#"{"contexts":{}}"#);
-    assert!(matches!(
-        repo.snapshot()
-            .expect_err("late legacy writer must diverge"),
-        ConfigError::LegacyDiverged { .. }
-    ));
-    assert!(matches!(
-        repo.upsert_connection(
-            ConnectionId::deterministic("late", "https://late.test"),
-            ConnectionMetadata::new("late", "https://late.test"),
-        )
-        .expect_err("mutation must also reject late legacy writer"),
-        ConfigError::LegacyDiverged { .. }
-    ));
-    assert_eq!(
-        fs::read(repo.paths().config()).expect("unchanged primary"),
-        before
-    );
-    assert_eq!(initialized.revision(), 0);
-}
-
-#[test]
-fn migrates_nullable_identity_and_keeps_legacy_bytes_unchanged() {
-    let temp = TempDir::new().expect("tempdir");
-    let original = write_legacy(&temp, NULLABLE_IDENTITY_V1);
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("cosmic"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate");
-
-    assert!(
-        snapshot.config().account_identities.is_empty(),
-        "an unbound legacy identity cannot invent an account"
-    );
-    assert_eq!(
-        fs::read(repo.paths().legacy_config()).expect("read legacy"),
-        original
-    );
-    assert!(snapshot.config().migration.is_some());
-}
-
-#[test]
-fn migrates_inline_secrets_and_never_publishes_them() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "current_context":"main",
-          "contexts":{"main":{"addr":"https://example.test","tokens":{"login":{
-            "access_token":"inline-access",
-            "refresh_token":"inline-refresh",
-            "service_account_token":"inline-service",
-            "access_expires_at":"2030-01-01T00:00:00Z"
-          }},"current_token":"login"}}
-        }"#,
-    );
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("desktop"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate inline secrets");
-
-    let connection = snapshot
-        .config()
-        .connections
-        .values()
-        .next()
-        .expect("connection");
-    let profile = connection
-        .credential_profiles()
-        .get("login")
-        .expect("profile");
-    assert_eq!(profile.credentials().len(), 3);
-    assert_eq!(
-        store.value(&profile.credentials()[&CredentialKind::Access]),
-        Some("inline-access".to_string())
-    );
-    let canonical = fs::read_to_string(repo.paths().config()).expect("canonical config");
-    for forbidden in [
-        "inline-access",
-        "inline-refresh",
-        "inline-service",
-        "access_token",
-        "refresh_token",
-        "service_account_token",
-    ] {
-        assert!(!canonical.contains(forbidden), "leaked {forbidden}");
-    }
-}
-
-#[test]
-fn migrated_credentials_are_repository_bound_in_a_shared_store() {
-    let legacy = r#"{
-      "current_context":"main",
-      "contexts":{"main":{"addr":"https://example.test","tokens":{"login":{
-        "access_token":"shared-inline-secret"
-      }},"current_token":"login"}}
-    }"#;
-    let first_root = TempDir::new().expect("first tempdir");
-    let second_root = TempDir::new().expect("second tempdir");
-    write_legacy(&first_root, legacy);
-    write_legacy(&second_root, legacy);
-    let first_repo = repository(&first_root);
-    let second_repo = repository(&second_root);
-    let store = MemoryCredentials::default();
-
-    let first = first_repo
-        .initialize(
-            &client_id("cli"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate first repository");
-    let second = second_repo
-        .initialize(
-            &client_id("cli"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate second repository");
-    let connection_id = ConnectionId::deterministic("main", "https://example.test");
-    let first_id = profile_credentials(first.config(), &connection_id, "login")
-        [&CredentialKind::Access]
-        .clone();
-    let second_id = profile_credentials(second.config(), &connection_id, "login")
-        [&CredentialKind::Access]
-        .clone();
-    assert_ne!(first_id, second_id);
-    assert_eq!(
-        store.value(&first_id).as_deref(),
-        Some("shared-inline-secret")
-    );
-    assert_eq!(
-        store.value(&second_id).as_deref(),
-        Some("shared-inline-secret")
-    );
-
-    first_repo
-        .replace_credential_bundle(
-            first.revision(),
-            &connection_id,
-            "login",
-            bundle(Some("first-root-rotated"), None, None),
-            CredentialActivation::MakeActive,
-            &store,
-        )
-        .expect("rotate only first repository");
-    first_repo
-        .update_connection(&connection_id, |metadata| {
-            metadata.name = "rotate first backup".to_string();
-            Ok(())
-        })
-        .expect("drop first repository legacy generation");
-    first_repo
-        .reconcile_credentials(&store)
-        .expect("settle first repository credentials");
-
-    assert_eq!(store.value(&first_id), None);
-    assert_eq!(
-        store.value(&second_id).as_deref(),
-        Some("shared-inline-secret")
-    );
-    assert_eq!(
-        second_repo
-            .snapshot()
-            .expect("second remains valid")
-            .revision(),
-        0
-    );
-}
-
-#[test]
-fn typed_profile_identifiers_may_contain_token_words() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"prod-token":{"access_token":"secret"}},"current_token":"prod-token"}}}"#,
-    );
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("typed token-like profile name");
-    assert!(snapshot
-        .config()
-        .connections
-        .values()
-        .next()
-        .expect("connection")
-        .credential_profiles()
-        .contains_key("prod-token"));
-}
-
-#[test]
-fn migrates_cli_keyring_source_and_namespaces_vaults() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, CLI_KEYRING_V1);
-    let source = MemoryLegacyCredentials::default()
-        .with(
-            locator("cli", "manual", CredentialKind::Access),
-            "keyring-access",
-        )
-        .with(
-            locator("cli", "manual", CredentialKind::ServiceAccount),
-            "keyring-service",
-        );
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(&client_id("cli"), &store, &source)
-        .expect("migrate keyring config");
-
-    let (connection_id, connection) = snapshot
-        .config()
-        .connections
-        .first_key_value()
-        .expect("connection");
-    let profile = &connection.credential_profiles()["manual"];
-    assert_eq!(profile.credentials().len(), 2);
-    assert_eq!(
-        store.value(&profile.credentials()[&CredentialKind::Access]),
-        Some("keyring-access".to_string())
-    );
-    let ClientNamespace::CliV1(cli_namespace) =
-        snapshot.config().clients[&client_id("cli")].namespace()
-    else {
-        panic!("CLI namespace schema");
-    };
-    assert_eq!(
-        cli_namespace.default_vault_by_connection[connection_id],
-        "vault-cli"
-    );
-}
-
-#[test]
-fn refuses_a_dangling_cli_profile_without_a_credential_source() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, CLI_KEYRING_V1);
-    let repo = repository(&temp);
-    let error = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("missing keyring credential must fail");
-
-    assert!(matches!(error, ConfigError::MissingCredential { .. }));
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
-fn migrates_registered_namespaces_and_defers_unknown_legacy_values() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "storage":{
-            "backup_dir":"/safe",
-            "backup_retention_days":30,
-            "future_storage":{"payload":"must-not-copy"}
-          },
-          "future_top":{"payload":"raw-token"}
-        }"#,
-    );
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("cosmic"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate storage");
-
-    let ClientNamespace::DesktopV1(desktop) =
-        snapshot.config().clients[&client_id("desktop")].namespace()
-    else {
-        panic!("desktop namespace schema");
-    };
-    let backup = desktop.backup.as_ref().expect("migrated backup settings");
-    assert_eq!(backup.backup_dir.as_deref(), Some("/safe"));
-    assert_eq!(backup.backup_retention_days, Some(30));
-    let deferred = &snapshot
-        .config()
-        .migration
-        .as_ref()
-        .expect("migration stamp")
-        .deferred_legacy_fields;
-    assert!(deferred.contains("$.future_top"));
-    assert!(deferred.contains("$.storage.future_storage"));
-    let canonical = fs::read_to_string(repo.paths().config()).expect("canonical config");
-    assert!(!canonical.contains("raw-token"));
-    assert!(!canonical.contains("must-not-copy"));
-}
-
-#[test]
-fn conflicting_inline_and_external_secret_never_publishes() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"inline"}}}}}"#,
-    );
-    let source = MemoryLegacyCredentials::default()
-        .with(locator("main", "p", CredentialKind::Access), "external");
-    let repo = repository(&temp);
-    let error = repo
-        .initialize(&client_id("cli"), &MemoryCredentials::default(), &source)
-        .expect_err("conflict");
-
-    assert!(matches!(error, ConfigError::CredentialConflict { .. }));
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
-fn malformed_or_unknown_credential_legacy_never_publishes() {
-    for contents in [
-        MALFORMED_V1,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"inline","note":"unknown credential-adjacent data"}}}}}"#,
-    ] {
-        let temp = TempDir::new().expect("tempdir");
-        write_legacy(&temp, contents);
-        let repo = repository(&temp);
-        let error = repo
-            .initialize(
-                &client_id("test"),
-                &MemoryCredentials::default(),
-                &MemoryLegacyCredentials::default(),
-            )
-            .expect_err("unsafe input");
-        assert!(matches!(
-            error,
-            ConfigError::Malformed { .. } | ConfigError::UnknownLegacyCredentialField { .. }
-        ));
-        assert!(!repo.paths().config().exists());
-    }
-}
-
-#[test]
-fn credential_failure_is_safely_retryable_with_deterministic_ids() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{
-          "access_token":"access","refresh_token":"refresh"
-        }}}}}"#,
-    );
-    let store = MemoryCredentials::fail_once_on(2);
-    let repo = repository(&temp);
-    let first_error = repo
-        .initialize(
-            &client_id("desktop"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("injected failure");
-    assert!(matches!(first_error, ConfigError::CredentialStore { .. }));
-    assert!(!repo.paths().config().exists());
-
-    let snapshot = repo
-        .initialize(
-            &client_id("desktop"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("retry migration");
-    let profile = &snapshot
-        .config()
-        .connections
-        .values()
-        .next()
-        .expect("connection")
-        .credential_profiles()["p"];
-    let access_id = &profile.credentials()[&CredentialKind::Access];
-    assert_eq!(store.write_count(access_id), 1);
-    assert_eq!(store.value(access_id), Some("access".to_string()));
-}
-
-#[test]
-fn future_schema_is_never_downgraded_or_recovered_from_legacy() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, EMPTY_V1);
     let repo = repository(&temp);
     fs::write(
         repo.paths().config(),
@@ -1361,48 +723,6 @@ fn restores_only_a_valid_v2_backup_and_advances_revision() {
 }
 
 #[test]
-fn changed_legacy_source_is_reported_after_migration() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, NULLABLE_IDENTITY_V1);
-    let repo = repository(&temp);
-    repo.initialize(
-        &client_id("cosmic"),
-        &MemoryCredentials::default(),
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("migrate");
-    fs::write(repo.paths().legacy_config(), EMPTY_V1).expect("change legacy");
-
-    let error = repo.snapshot().expect_err("legacy divergence");
-    assert!(matches!(error, ConfigError::LegacyDiverged { .. }));
-}
-
-#[test]
-fn known_hosts_trust_conflict_never_publishes() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test/","server_fingerprint":"sha256:config"}}}"#,
-    );
-    fs::write(
-        temp.path().join("known_hosts.json"),
-        r#"{"https://example.test":"sha256:known-hosts"}"#,
-    )
-    .expect("known hosts");
-    let repo = repository(&temp);
-    let error = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("trust conflict");
-
-    assert!(matches!(error, ConfigError::TrustConflict { .. }));
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
 fn missing_primary_with_backup_requires_explicit_recovery_and_skips_aba_revision() {
     let temp = TempDir::new().expect("tempdir");
     let repo = repository(&temp);
@@ -1415,11 +735,7 @@ fn missing_primary_with_backup_requires_explicit_recovery_and_skips_aba_revision
     fs::remove_file(repo.paths().config()).expect("remove primary");
 
     let error = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
+        .initialize(&MemoryCredentials::default())
         .expect_err("backup requires explicit recovery");
     assert!(matches!(
         error,
@@ -1459,11 +775,7 @@ fn missing_primary_propagates_malformed_and_future_backup_errors() {
         fs::create_dir_all(temp.path()).expect("config root");
         fs::write(repo.paths().backup(), contents).expect("write backup");
         let error = repo
-            .initialize(
-                &client_id("cli"),
-                &MemoryCredentials::default(),
-                &MemoryLegacyCredentials::default(),
-            )
+            .initialize(&MemoryCredentials::default())
             .expect_err("invalid backup must propagate");
         if future {
             assert!(matches!(error, ConfigError::FutureSchema { found: 99, .. }));
@@ -1472,236 +784,6 @@ fn missing_primary_propagates_malformed_and_future_backup_errors() {
         }
         assert!(!repo.paths().config().exists());
     }
-}
-
-#[test]
-fn changed_legacy_during_credential_write_retries_with_a_new_credential_id() {
-    let temp = TempDir::new().expect("tempdir");
-    let initial = r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"old-secret"}}}}}"#;
-    let replacement = r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"new-secret"}}}}}"#;
-    write_legacy(&temp, initial);
-    let store = MutatingCredentials::new(temp.path().join("config.json"), replacement);
-    let repo = repository(&temp);
-
-    let error = repo
-        .initialize(
-            &client_id("desktop"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("legacy changed during credential write");
-    assert!(matches!(error, ConfigError::LegacyDiverged { .. }));
-    assert!(!repo.paths().config().exists());
-
-    let snapshot = repo
-        .initialize(
-            &client_id("desktop"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("retry changed legacy");
-    let ids = store.ids();
-    assert_eq!(ids.len(), 2);
-    assert_ne!(ids[0], ids[1]);
-    let published_id = &snapshot
-        .config()
-        .connections
-        .values()
-        .next()
-        .expect("connection")
-        .credential_profiles()["p"]
-        .credentials()[&CredentialKind::Access];
-    assert_eq!(published_id, &ids[1]);
-    assert_eq!(
-        store.inner.value(published_id),
-        Some("new-secret".to_string())
-    );
-}
-
-#[test]
-fn existing_migration_is_claimed_atomically_by_each_client_without_credentials() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"current_context":"main","contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"access"}},"current_token":"p"}}}"#,
-    );
-    let repo = repository(&temp);
-    let first = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("first migration");
-    assert_eq!(first.revision(), 0);
-    assert!(first
-        .config()
-        .migration
-        .as_ref()
-        .expect("migration")
-        .claimed_clients
-        .contains(&client_id("cli")));
-    let main_id = first.config().clients[&client_id("cli")]
-        .active_connection()
-        .cloned()
-        .expect("main active");
-
-    let other_id = ConnectionId::deterministic("other", "https://other.test");
-    repo.upsert_connection(
-        other_id.clone(),
-        ConnectionMetadata::new("other", "https://other.test"),
-    )
-    .expect("other connection");
-    repo.set_active_connection(&client_id("desktop"), Some(other_id.clone()))
-        .expect("pre-existing desktop choice");
-    let desktop = repo
-        .initialize(
-            &client_id("desktop"),
-            &PanicCredentialPorts,
-            &PanicCredentialPorts,
-        )
-        .expect("claim desktop");
-    assert_eq!(desktop.revision(), 3);
-    assert_eq!(
-        desktop.config().clients[&client_id("desktop")].active_connection(),
-        Some(&other_id)
-    );
-
-    let clients = ["cosmic", "apple"];
-    let barrier = Arc::new(Barrier::new(clients.len()));
-    let mut workers = Vec::new();
-    for name in clients {
-        let barrier = Arc::clone(&barrier);
-        let paths = repo.paths().clone();
-        workers.push(thread::spawn(move || {
-            barrier.wait();
-            ConfigRepository::new(paths)
-                .initialize(
-                    &client_id(name),
-                    &PanicCredentialPorts,
-                    &PanicCredentialPorts,
-                )
-                .expect("concurrent client claim");
-        }));
-    }
-    for worker in workers {
-        worker.join().expect("claim worker");
-    }
-    let claimed = repo.snapshot().expect("claimed snapshot");
-    assert_eq!(claimed.revision(), 5);
-    let migration = claimed.config().migration.as_ref().expect("migration");
-    for name in ["cli", "desktop", "cosmic", "apple"] {
-        assert!(migration.claimed_clients.contains(&client_id(name)));
-    }
-    assert_eq!(
-        claimed.config().clients[&client_id("cosmic")].active_connection(),
-        Some(&main_id)
-    );
-    let repeated = repo
-        .initialize(
-            &client_id("cosmic"),
-            &PanicCredentialPorts,
-            &PanicCredentialPorts,
-        )
-        .expect("idempotent repeated claim");
-    assert_eq!(repeated.revision(), 5);
-}
-
-#[test]
-fn later_client_claim_uses_immutable_legacy_connection_id_after_renames() {
-    let temp = TempDir::new().expect("tempdir");
-    let legacy_address = "https://example.test";
-    write_legacy(
-        &temp,
-        r#"{"current_context":"main","contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"access"}},"current_token":"p"}}}"#,
-    );
-    let repo = repository(&temp);
-    let first = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("initial migration");
-    let main_id = ConnectionId::deterministic("main", legacy_address);
-    assert_eq!(
-        first.config().clients[&client_id("cli")].active_connection(),
-        Some(&main_id)
-    );
-
-    repo.update_connection(&main_id, |metadata| {
-        metadata.name = "duplicate display".to_string();
-        Ok(())
-    })
-    .expect("rename migrated connection");
-    let duplicate_id = ConnectionId::deterministic("other", "https://other.test");
-    repo.upsert_connection(
-        duplicate_id,
-        ConnectionMetadata::new("duplicate display", "https://other.test"),
-    )
-    .expect("duplicate display name is harmless");
-
-    let desktop = repo
-        .initialize(
-            &client_id("desktop"),
-            &PanicCredentialPorts,
-            &PanicCredentialPorts,
-        )
-        .expect("claim desktop from immutable legacy identity");
-    assert_eq!(
-        desktop.config().clients[&client_id("desktop")].active_connection(),
-        Some(&main_id)
-    );
-}
-
-#[test]
-fn structural_legacy_errors_are_preflighted_before_any_credential_put() {
-    for contents in [
-        r#"{"current_context":"missing","contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"secret"}}}}}"#,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"secret"}},"current_token":"missing"}}}"#,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"first":{"access_token":"secret"},"missing":{}}}}}"#,
-    ] {
-        let temp = TempDir::new().expect("tempdir");
-        write_legacy(&temp, contents);
-        let store = MemoryCredentials::default();
-        let repo = repository(&temp);
-        let error = repo
-            .initialize(
-                &client_id("cli"),
-                &store,
-                &MemoryLegacyCredentials::default(),
-            )
-            .expect_err("invalid legacy structure");
-        assert!(matches!(
-            error,
-            ConfigError::InvalidConfig { .. } | ConfigError::MissingCredential { .. }
-        ));
-        assert_eq!(store.len(), 0);
-        assert!(!repo.paths().config().exists());
-    }
-}
-
-#[test]
-fn unmatched_known_host_identifiers_are_typed_not_scanned_as_secret_keys() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, EMPTY_V1);
-    fs::write(
-        temp.path().join("known_hosts.json"),
-        r#"{"https://prod-token":"sha256:fingerprint"}"#,
-    )
-    .expect("known hosts");
-    let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect("migrate unmatched known host");
-    assert_eq!(
-        snapshot.config().legacy_known_hosts["https://prod-token"],
-        "sha256:fingerprint"
-    );
 }
 
 #[test]
@@ -1788,11 +870,7 @@ fn unix_config_paths_are_private_and_reject_symlinks_or_non_regular_files() {
     .expect("backup symlink");
     assert!(matches!(
         backup_repo
-            .initialize(
-                &client_id("cli"),
-                &MemoryCredentials::default(),
-                &MemoryLegacyCredentials::default(),
-            )
+            .initialize(&MemoryCredentials::default())
             .expect_err("backup symlink"),
         ConfigError::UnsafePath { .. }
     ));
@@ -1807,11 +885,7 @@ fn unix_config_paths_are_private_and_reject_symlinks_or_non_regular_files() {
     .expect("lock symlink");
     assert!(matches!(
         lock_repo
-            .initialize(
-                &client_id("cli"),
-                &MemoryCredentials::default(),
-                &MemoryLegacyCredentials::default(),
-            )
+            .initialize(&MemoryCredentials::default())
             .expect_err("lock symlink"),
         ConfigError::UnsafePath { .. }
     ));
@@ -1826,11 +900,7 @@ fn unix_config_paths_are_private_and_reject_symlinks_or_non_regular_files() {
     .expect("journal symlink");
     assert!(matches!(
         journal_repo
-            .initialize(
-                &client_id("cli"),
-                &MemoryCredentials::default(),
-                &MemoryLegacyCredentials::default(),
-            )
+            .initialize(&MemoryCredentials::default())
             .expect_err("journal symlink"),
         ConfigError::UnsafePath { .. }
     ));
@@ -1892,14 +962,8 @@ fn canonical_v2_rejects_unknown_fields_at_every_registered_boundary() {
     ));
 
     let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, NULLABLE_IDENTITY_V1);
     let repo = repository(&temp);
-    repo.initialize(
-        &client_id("cli"),
-        &MemoryCredentials::default(),
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("migrate identity");
+    initialize_empty(&repo);
     let mut kdf: serde_json::Value =
         serde_json::from_slice(&fs::read(repo.paths().config()).expect("read primary"))
             .expect("parse primary");
@@ -2035,25 +1099,21 @@ fn arbitrary_nonmigration_credential_references_are_rejected() {
 #[test]
 fn metadata_mutations_preserve_credentials_and_cannot_retarget_binding() {
     let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"secret"}},"current_token":"p"}}}"#,
-    );
     let repo = repository(&temp);
-    let snapshot = repo
-        .initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
+    initialize_empty(&repo);
+    let connection_id = add_test_connection(&repo);
+    let store = MemoryCredentials::default();
+    let commit = repo
+        .replace_credential_bundle(
+            1,
+            &connection_id,
+            "p",
+            bundle(Some("secret"), None, None),
+            CredentialActivation::MakeActive,
+            &store,
         )
-        .expect("migrate");
-    let connection_id = snapshot
-        .config()
-        .connections
-        .first_key_value()
-        .expect("connection")
-        .0
-        .clone();
+        .expect("store credential bundle");
+    let snapshot = commit.snapshot();
     let credentials =
         serde_json::to_value(snapshot.config().connections[&connection_id].credential_profiles())
             .expect("credential subtree");
@@ -2176,28 +1236,6 @@ fn canonical_url_aliases_share_one_trust_binding() {
 }
 
 #[test]
-fn legacy_duplicate_endpoint_owners_are_refused_before_publish() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{
-          "first":{"addr":"https://EXAMPLE.test:443/"},
-          "second":{"addr":"https://example.test","server_id":"server","server_fingerprint":"sha256:pin"}
-        }}"#,
-    );
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default()
-        ),
-        Err(ConfigError::InvalidConfig { .. })
-    ));
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
 fn duplicate_json_keys_are_rejected_before_typed_parsing_or_credentials() {
     let connection_id = ConnectionId::deterministic("duplicate", "https://duplicate.test");
     let temp = TempDir::new().expect("tempdir");
@@ -2228,213 +1266,17 @@ fn duplicate_json_keys_are_rejected_before_typed_parsing_or_credentials() {
         repo.snapshot().expect_err("duplicate credential kind"),
         ConfigError::Malformed { .. }
     ));
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://one.test","tokens":{"p":{"access_token":"secret"}}},"main":{"addr":"https://two.test"}}}"#,
-    );
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("duplicate legacy context"),
-        ConfigError::Malformed { .. }
-    ));
-    assert_eq!(store.len(), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    fs::write(
-        temp.path().join("known_hosts.json"),
-        r#"{"https://duplicate.test":"sha256:one","https://duplicate.test":"sha256:two"}"#,
-    )
-    .expect("duplicate known host");
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("duplicate known host"),
-        ConfigError::Malformed { .. }
-    ));
-    assert!(!repo.paths().config().exists());
 }
 
 #[test]
-fn legacy_kdf_unknowns_and_out_of_policy_values_fail_before_credential_io() {
-    for kdf_params in [
-        r#"{"algorithm":"argon2id","iterations":3,"memory_kb":65536,"parallelism":4,"future":true}"#,
-        r#"{"algorithm":"argon2id","iterations":11,"memory_kb":65536,"parallelism":4}"#,
-    ] {
-        let temp = TempDir::new().expect("tempdir");
-        write_legacy(
-            &temp,
-            &format!(
-                r#"{{"identity":{{"kdf_salt":"salt","kdf_params":{kdf_params}}},"contexts":{{"main":{{"addr":"https://example.test","tokens":{{"p":{{"access_token":"secret"}}}}}}}}}}"#
-            ),
-        );
-        let store = MemoryCredentials::default();
-        let source = CountingLegacyCredentials::default();
-        let repo = repository(&temp);
-        let error = repo
-            .initialize(&client_id("cli"), &store, &source)
-            .expect_err("invalid KDF policy");
-        assert!(matches!(
-            error,
-            ConfigError::Malformed { .. } | ConfigError::InvalidConfig { .. }
-        ));
-        assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-        assert_eq!(store.len(), 0);
-        assert!(!repo.paths().config().exists());
-    }
-}
-
-#[test]
-fn semantic_and_json_budgets_fail_before_external_ports() {
-    let mut profiles = String::new();
-    for index in 0..=128 {
-        if index != 0 {
-            profiles.push(',');
-        }
-        profiles.push_str(&format!(r#""p{index}":{{}}"#));
-    }
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        &format!(
-            r#"{{"contexts":{{"main":{{"addr":"https://example.test","tokens":{{{profiles}}}}}}}}}"#
-        ),
-    );
-    let store = MemoryCredentials::default();
-    let source = CountingLegacyCredentials::default();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &store, &source)
-            .expect_err("profile budget"),
-        ConfigError::InvalidConfig { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 0);
-
-    let mut too_many_nodes = String::from("{");
-    for index in 0..25_001 {
-        if index != 0 {
-            too_many_nodes.push(',');
-        }
-        too_many_nodes.push_str(&format!(r#""n{index}":0"#));
-    }
-    too_many_nodes.push('}');
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, &too_many_nodes);
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("JSON node budget"),
-        ConfigError::Malformed { .. }
-    ));
-
-    let mut near_limit = String::from("{");
-    for index in 0..1_024 {
-        if index != 0 {
-            near_limit.push(',');
-        }
-        let suffix = format!("_{index}");
-        let key = format!("{}{}", "k".repeat(4_088 - suffix.len()), suffix);
-        near_limit.push('"');
-        near_limit.push_str(&key);
-        near_limit.push_str("\":0");
-    }
-    near_limit.push_str(
-        r#","contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"inline"}}}}}"#,
-    );
-    assert!(near_limit.len() < 4 * 1024 * 1024);
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, &near_limit);
-    let store = MemoryCredentials::default();
-    let source = CountingLegacyCredentials::default();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &store, &source)
-            .expect_err("pretty canonical candidate must remain bounded"),
-        ConfigError::ConfigTooLarge { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 0);
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
-fn oversized_external_credentials_fail_before_credential_store_io() {
+fn credential_secret_length_is_bounded() {
     assert!(CredentialSecret::new("").is_err());
     assert!(CredentialSecret::new("x".repeat(64 * 1024)).is_ok());
     assert!(CredentialSecret::new("x".repeat(64 * 1024 + 1)).is_err());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{}}}}}"#,
-    );
-    let repo = repository(&temp);
-    let store = MemoryCredentials::default();
-    let source = OversizedLegacyCredentials::default();
-    let error = repo
-        .initialize(&client_id("cli"), &store, &source)
-        .expect_err("oversized external credential");
-    assert!(matches!(error, ConfigError::CredentialSource { .. }));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 1);
-    assert_eq!(store.len(), 0);
-    assert!(!repo.paths().config().exists());
 }
 
 #[test]
-fn oversized_legacy_map_names_fail_before_path_amplification_or_ports() {
-    let huge_name = "x".repeat(512 * 1024);
-    let mut unknown_fields = String::new();
-    for index in 0..1_000 {
-        if index != 0 {
-            unknown_fields.push(',');
-        }
-        unknown_fields.push_str(&format!(r#""future_{index}":0"#));
-    }
-    let documents = [
-        format!(
-            r#"{{"contexts":{{"{huge_name}":{{"addr":"https://example.test",{unknown_fields}}}}}}}"#
-        ),
-        format!(
-            r#"{{"contexts":{{"main":{{"addr":"https://example.test","tokens":{{"{huge_name}":{{{unknown_fields}}}}}}}}}}}"#
-        ),
-    ];
-
-    for document in documents {
-        let temp = TempDir::new().expect("tempdir");
-        write_legacy(&temp, &document);
-        let repo = repository(&temp);
-        let store = MemoryCredentials::default();
-        let source = CountingLegacyCredentials::default();
-        assert!(matches!(
-            repo.initialize(&client_id("cli"), &store, &source)
-                .expect_err("oversized dynamic legacy name"),
-            ConfigError::Malformed { .. }
-        ));
-        assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-        assert_eq!(store.len(), 0);
-        assert!(!repo.paths().config().exists());
-    }
-}
-
-#[test]
-fn primary_legacy_and_journal_reads_are_size_bounded() {
+fn primary_and_journal_reads_are_size_bounded() {
     const CONFIG_LIMIT: usize = 4 * 1024 * 1024;
     const JOURNAL_LIMIT: usize = 12 * 1024 * 1024;
 
@@ -2446,24 +1288,6 @@ fn primary_legacy_and_journal_reads_are_size_bounded() {
         repo.snapshot().expect_err("oversize primary"),
         ConfigError::ConfigTooLarge { .. }
     ));
-
-    let temp = TempDir::new().expect("tempdir");
-    fs::write(
-        temp.path().join("config.json"),
-        vec![b' '; CONFIG_LIMIT + 1],
-    )
-    .expect("oversize legacy");
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &MemoryCredentials::default(),
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("oversize legacy"),
-        ConfigError::ConfigTooLarge { .. }
-    ));
-    assert!(!repo.paths().config().exists());
 
     let prepared = prepared_restore();
     let primary = fs::read(prepared.repo.paths().config()).expect("primary");
@@ -2492,14 +1316,8 @@ fn restore_preflights_pretty_target_sizes_before_writing_a_journal() {
     const CONFIG_LIMIT: usize = 4 * 1024 * 1024;
 
     let temp = TempDir::new().expect("tempdir");
-    write_legacy(&temp, EMPTY_V1);
     let repo = repository(&temp);
-    repo.initialize(
-        &client_id("cli"),
-        &MemoryCredentials::default(),
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("migrate empty legacy");
+    initialize_empty(&repo);
     repo.upsert_connection(
         ConnectionId::deterministic("main", "https://main.test"),
         ConnectionMetadata::new("main", "https://main.test"),
@@ -2507,15 +1325,12 @@ fn restore_preflights_pretty_target_sizes_before_writing_a_journal() {
     .expect("create backup");
 
     let mut oversized_pretty = repo.snapshot().expect("snapshot").into_config();
-    let deferred = &mut oversized_pretty
-        .migration
-        .as_mut()
-        .expect("migration")
-        .deferred_legacy_fields;
-    deferred.clear();
     for index in 0..1_024 {
-        let suffix = format!("_{index}");
-        deferred.insert(format!("{}{}", "p".repeat(4_088 - suffix.len()), suffix));
+        let prefix = format!("https://h{index}.test/");
+        let address = format!("{prefix}{}", "a".repeat(2_044 - prefix.len()));
+        oversized_pretty
+            .legacy_known_hosts
+            .insert(address, "p".repeat(2_044));
     }
     let compact = serde_json::to_vec(&oversized_pretty).expect("compact valid config");
     assert!(
@@ -2904,11 +1719,7 @@ fn initialize_recovers_a_crash_after_secret_write_before_publish() {
         .contains("credential recovery"));
 
     let recovered = repo
-        .initialize(
-            &client_id("test"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
+        .initialize(&store)
         .expect("initialize auto-reconciles credential intent");
     assert_eq!(recovered.revision(), 1);
     assert_eq!(store.len(), 0);
@@ -2965,12 +1776,8 @@ fn backup_written_restart_aborts_candidate_and_keeps_only_live_credentials() {
 
     let source_primary = fs::read(repo.paths().config()).expect("B primary");
     fs::write(repo.paths().backup(), &source_primary).expect("simulate durable backup write");
-    repo.initialize(
-        &client_id("test"),
-        &store,
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("recover BackupWritten state");
+    repo.initialize(&store)
+        .expect("recover BackupWritten state");
     assert!(!store.contains(&first_id));
     assert!(store.contains(&second_id));
     assert_eq!(store.len(), 1, "unpublished C and displaced A are cleaned");
@@ -3010,12 +1817,7 @@ fn initial_abort_never_retires_the_still_active_source_profile() {
         );
     }));
     assert!(crashed.is_err());
-    repo.initialize(
-        &client_id("test"),
-        &store,
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("abort prepublish intent");
+    repo.initialize(&store).expect("abort prepublish intent");
     assert!(store.contains(&active_id));
     assert_eq!(store.len(), 1);
 
@@ -3078,12 +1880,7 @@ fn initial_abort_preserves_predecessor_backup_gc_until_rotation() {
         );
     }));
     assert!(crashed.is_err());
-    repo.initialize(
-        &client_id("test"),
-        &store,
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("recover initial abort");
+    repo.initialize(&store).expect("recover initial abort");
     assert!(store.contains(&first_id), "A remains reachable from backup");
     assert!(store.contains(&second_id));
     assert!(repo.paths().credential_transaction_journal().exists());
@@ -4142,217 +2939,6 @@ fn failed_gc_is_compactly_carried_across_multiple_rotations() {
 }
 
 #[test]
-fn legacy_store_preflight_and_keyring_mapping_fail_before_publication() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"access","service_account_token":"service"}}}}}"#,
-    );
-    let store = FaultCredentialStore::default();
-    store.set_fail_validate_on(2);
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("second backend validation fails before puts"),
-        ConfigError::CredentialValidation { .. }
-    ));
-    assert_eq!(store.puts.load(Ordering::SeqCst), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"main":{"addr":"https://example.test","tokens":{"p":{"access_token":"access","service_account_token":"service"}}}}}"#,
-    );
-    let store = FaultCredentialStore::default();
-    store.set_collide_validate_on(2);
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(
-            &client_id("cli"),
-            &store,
-            &MemoryLegacyCredentials::default(),
-        )
-        .expect_err("second deterministic id conflict is preflighted"),
-        ConfigError::CredentialIdConflict { .. }
-    ));
-    assert_eq!(store.puts.load(Ordering::SeqCst), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"prod":{"addr":"https://example.test","tokens":{"admin::token":{}}}}}"#,
-    );
-    let source = CountingLegacyCredentials::default();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &MemoryCredentials::default(), &source)
-            .expect_err("ambiguous historical keyring account"),
-        ConfigError::AmbiguousLegacyCredentialAccount { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert!(!repo.paths().config().exists());
-
-    let mapped_locator = locator("prod", "admin", CredentialKind::Access);
-    assert_eq!(
-        mapped_locator.cli_keyring_account().as_deref(),
-        Some("access::prod::admin")
-    );
-    assert!(locator("prod::admin", "token", CredentialKind::Access)
-        .cli_keyring_account()
-        .is_none());
-    assert!(locator("prod", "admin", CredentialKind::Refresh)
-        .cli_keyring_account()
-        .is_none());
-}
-
-#[test]
-fn windows_legacy_case_fold_collisions_fail_before_any_external_io() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "contexts": {
-            "Prod": {"addr":"https://one.test","tokens":{"admin":{}}},
-            "prod": {"addr":"https://two.test","tokens":{"admin":{}}}
-          }
-        }"#,
-    );
-    let source = WindowsLegacyCredentials::verified();
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &store, &source)
-            .expect_err("Windows targets are case-insensitive"),
-        ConfigError::LegacyCredentialAccountConflict { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "contexts": {
-            "Prod": {"addr":"https://one.test","tokens":{"admin":{"access_token":"inline","service_account_token":"inline-service"}}},
-            "prod": {"addr":"https://two.test","tokens":{"admin":{}}}
-          }
-        }"#,
-    );
-    let source = WindowsLegacyCredentials::verified();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &MemoryCredentials::default(), &source,)
-            .expect_err("inline aliases still participate when another lookup is needed"),
-        ConfigError::LegacyCredentialAccountConflict { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "contexts": {
-            "Prod": {"addr":"https://one.test","tokens":{"admin":{"access_token":"one","service_account_token":"one-service"}}},
-            "prod": {"addr":"https://two.test","tokens":{"admin":{"access_token":"two","service_account_token":"two-service"}}}
-          }
-        }"#,
-    );
-    let source = WindowsLegacyCredentials::unverified();
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    repo.initialize(&client_id("cli"), &store, &source)
-        .expect("fully inline case variants do not consult Windows keyring");
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 4);
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"Продукт":{"addr":"https://unicode.test","tokens":{"admin":{}}}}}"#,
-    );
-    let source = WindowsLegacyCredentials::verified();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &MemoryCredentials::default(), &source,)
-            .expect_err("non-ASCII Windows folding cannot be proven before lookup"),
-        ConfigError::AmbiguousLegacyCredentialAccount { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert!(!repo.paths().config().exists());
-}
-
-#[test]
-fn exact_legacy_backends_keep_case_distinct_namespaces() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{
-          "contexts": {
-            "Prod": {"addr":"https://one.test","tokens":{"admin":{}}},
-            "prod": {"addr":"https://two.test","tokens":{"admin":{}}}
-          }
-        }"#,
-    );
-    let source = MemoryLegacyCredentials::default()
-        .with(
-            locator("Prod", "admin", CredentialKind::Access),
-            "upper-secret",
-        )
-        .with(
-            locator("prod", "admin", CredentialKind::Access),
-            "lower-secret",
-        );
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-
-    repo.initialize(&client_id("cli"), &store, &source)
-        .expect("exact backend keeps case-distinct accounts");
-    assert_eq!(store.len(), 2);
-}
-
-#[test]
-fn unverified_windows_legacy_reader_fails_closed_but_all_inline_skips_it() {
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"Prod":{"addr":"https://example.test","tokens":{"admin":{}}}}}"#,
-    );
-    let source = WindowsLegacyCredentials::unverified();
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    assert!(matches!(
-        repo.initialize(&client_id("cli"), &store, &source)
-            .expect_err("backend cannot prove the matched tuple"),
-        ConfigError::AmbiguousLegacyCredentialAccount { .. }
-    ));
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 0);
-    assert!(!repo.paths().config().exists());
-
-    let temp = TempDir::new().expect("tempdir");
-    write_legacy(
-        &temp,
-        r#"{"contexts":{"Prod":{"addr":"https://example.test","tokens":{"admin":{"access_token":"access","refresh_token":"refresh","service_account_token":"service"}}}}}"#,
-    );
-    let source = WindowsLegacyCredentials::unverified();
-    let store = MemoryCredentials::default();
-    let repo = repository(&temp);
-    repo.initialize(&client_id("cli"), &store, &source)
-        .expect("all-inline migration never needs the case-insensitive reader");
-    assert_eq!(source.reads.load(Ordering::SeqCst), 0);
-    assert_eq!(store.len(), 3);
-}
-
-#[test]
 fn credential_profile_removal_is_journaled_zero_write_and_requires_explicit_fallback() {
     let temp = TempDir::new().expect("tempdir");
     let repo = repository(&temp);
@@ -4619,11 +3205,7 @@ fn credential_journal_v1_and_zero_write_v2_recover_after_crash() {
     )
     .expect("write v1 intent");
     v1_repo
-        .initialize(
-            &client_id("test"),
-            &v1_store,
-            &MemoryLegacyCredentials::default(),
-        )
+        .initialize(&v1_store)
         .expect("recover v1 source intent");
     assert!(!v1_repo.paths().credential_transaction_journal().exists());
     assert_eq!(v1_store.len(), 0);
@@ -4670,11 +3252,7 @@ fn credential_journal_v1_and_zero_write_v2_recover_after_crash() {
     )
     .expect("restore source-state revoke journal");
     v2_repo
-        .initialize(
-            &client_id("test"),
-            &v2_store,
-            &MemoryLegacyCredentials::default(),
-        )
+        .initialize(&v2_store)
         .expect("abort zero-write revoke source intent");
     assert!(v2_repo
         .snapshot()
@@ -4692,12 +3270,7 @@ fn pending_auth_intent_keeps_reads_available_and_blocks_writers_restore_and_init
     let temp = TempDir::new().expect("tempdir");
     let repo = repository(&temp);
     let store = MemoryCredentials::default();
-    repo.initialize(
-        &client_id("test"),
-        &store,
-        &MemoryLegacyCredentials::default(),
-    )
-    .expect("initialize");
+    repo.initialize(&store).expect("initialize");
     let first_id = ConnectionId::deterministic("first", "https://first.auth.test");
     repo.upsert_connection(
         first_id,
@@ -4737,11 +3310,9 @@ fn pending_auth_intent_keeps_reads_available_and_blocks_writers_restore_and_init
     .expect("stale auth intent");
     let missing_repo = repository(&missing_primary);
     let missing_store = MemoryCredentials::default();
-    let legacy = CountingLegacyCredentials::default();
     assert!(matches!(
-        missing_repo.initialize(&client_id("test"), &missing_store, &legacy),
+        missing_repo.initialize(&missing_store),
         Err(ConfigError::AuthOperationRecoveryRequired { .. })
     ));
     assert_eq!(missing_store.write_attempt.load(Ordering::SeqCst), 0);
-    assert_eq!(legacy.reads.load(Ordering::SeqCst), 0);
 }
