@@ -160,7 +160,7 @@ async fn main() {
     }
     bootstrap::log_fingerprint(&state);
     bootstrap::start_background_tasks(&settings, &state);
-    let app = bootstrap::build_app(&metrics_config, state);
+    let app = bootstrap::build_app(&metrics_config, state, otel_guard.is_some());
     bootstrap::serve(&settings, app).await;
 
     drop(otel_guard);

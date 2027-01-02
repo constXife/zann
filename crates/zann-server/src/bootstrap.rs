@@ -277,55 +277,59 @@ pub fn start_background_tasks(settings: &settings::Settings, state: &AppState) {
     }
 }
 
-pub fn build_app(metrics_config: &MetricsConfig, state: AppState) -> Router {
+fn make_http_span<B>(request: &axum::http::Request<B>, otel_active: bool) -> tracing::Span {
+    let request_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("unknown");
+    let matched = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(axum::extract::MatchedPath::as_str)
+        .unwrap_or("unmatched");
+    let span = tracing::info_span!(
+        "http_request",
+        method = %request.method(),
+        path = %matched,
+        request_id = %request_id,
+        user_id = tracing::field::Empty,
+        test_run_id = tracing::field::Empty,
+        trace_id = tracing::field::Empty,
+        span_id = tracing::field::Empty
+    );
+    if otel_active {
+        let parent = global::get_text_map_propagator(|prop| {
+            prop.extract(&HeaderExtractor(request.headers()))
+        });
+        // Baggage values are plain StringValue since opentelemetry 0.28,
+        // no longer wrapped in the generic Value enum.
+        if let Some(value) = parent.baggage().get("zann.test_run_id") {
+            span.record("test_run_id", value.as_str());
+        }
+        // set_parent is fallible since tracing-opentelemetry 0.33; a
+        // failure only means this span is not linked to the caller's
+        // trace, so it stays at debug to avoid per-request log noise.
+        if let Err(err) = span.set_parent(parent) {
+            tracing::debug!(event = "otel_set_parent_failed", error = %err);
+        }
+        let span_cx = span.context();
+        let span_ref = span_cx.span();
+        let span_context = span_ref.span_context();
+        if span_context.is_valid() {
+            span.record("trace_id", tracing::field::display(span_context.trace_id()));
+            span.record("span_id", tracing::field::display(span_context.span_id()));
+        }
+    }
+    span
+}
+
+pub fn build_app(metrics_config: &MetricsConfig, state: AppState, otel_active: bool) -> Router {
     let request_id_header = axum::http::HeaderName::from_static("x-request-id");
     let mut app = app::build_router(state)
-        .layer(
-            TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
-                let request_id = request
-                    .headers()
-                    .get("x-request-id")
-                    .and_then(|value| value.to_str().ok())
-                    .unwrap_or("unknown");
-                let matched = request
-                    .extensions()
-                    .get::<axum::extract::MatchedPath>()
-                    .map(axum::extract::MatchedPath::as_str)
-                    .unwrap_or("unmatched");
-                let span = tracing::info_span!(
-                    "http_request",
-                    method = %request.method(),
-                    path = %matched,
-                    request_id = %request_id,
-                    user_id = tracing::field::Empty,
-                    test_run_id = tracing::field::Empty,
-                    trace_id = tracing::field::Empty,
-                    span_id = tracing::field::Empty
-                );
-                let parent = global::get_text_map_propagator(|prop| {
-                    prop.extract(&HeaderExtractor(request.headers()))
-                });
-                // Baggage values are plain StringValue since opentelemetry 0.28,
-                // no longer wrapped in the generic Value enum.
-                if let Some(value) = parent.baggage().get("zann.test_run_id") {
-                    span.record("test_run_id", value.as_str());
-                }
-                // set_parent is fallible since tracing-opentelemetry 0.33; a
-                // failure only means this span is not linked to the caller's
-                // trace, so it stays at debug to avoid per-request log noise.
-                if let Err(err) = span.set_parent(parent) {
-                    tracing::debug!(event = "otel_set_parent_failed", error = %err);
-                }
-                let span_cx = span.context();
-                let span_ref = span_cx.span();
-                let span_context = span_ref.span_context();
-                if span_context.is_valid() {
-                    span.record("trace_id", tracing::field::display(span_context.trace_id()));
-                    span.record("span_id", tracing::field::display(span_context.span_id()));
-                }
-                span
-            }),
-        )
+        .layer(TraceLayer::new_for_http().make_span_with(
+            move |request: &axum::http::Request<_>| make_http_span(request, otel_active),
+        ))
         .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
         .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
         .layer(CatchPanicLayer::custom(|err| {
@@ -393,5 +397,75 @@ pub async fn serve(settings: &settings::Settings, app: Router) {
     .await
     {
         tracing::error!(event = "server_failed", error = %err);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use tracing_subscriber::fmt::MakeWriter;
+
+    use super::make_http_span;
+
+    #[derive(Clone, Default)]
+    struct BufferWriter(Arc<Mutex<Vec<u8>>>);
+
+    struct BufferGuard(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for BufferGuard {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("buffer lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> MakeWriter<'a> for BufferWriter {
+        type Writer = BufferGuard;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            BufferGuard(self.0.clone())
+        }
+    }
+
+    fn capture_make_span_logs(otel_active: bool) -> String {
+        let writer = BufferWriter::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(writer.clone())
+            .finish();
+        let request = axum::http::Request::builder()
+            .uri("/health")
+            .body(())
+            .expect("request");
+        tracing::subscriber::with_default(subscriber, || {
+            let _span = make_http_span(&request, otel_active);
+        });
+        let bytes = writer.0.lock().expect("buffer lock").clone();
+        String::from_utf8(bytes).expect("utf8 logs")
+    }
+
+    #[test]
+    fn make_http_span_skips_otel_parent_when_inactive() {
+        let logs = capture_make_span_logs(false);
+        assert!(
+            !logs.contains("otel_set_parent_failed"),
+            "unexpected otel_set_parent_failed log when OTel is inactive: {logs}"
+        );
+    }
+
+    #[test]
+    fn make_http_span_logs_otel_set_parent_failure_when_active_without_layer() {
+        let logs = capture_make_span_logs(true);
+        assert!(
+            logs.contains("otel_set_parent_failed"),
+            "expected otel_set_parent_failed log when OTel is active without layer: {logs}"
+        );
     }
 }
