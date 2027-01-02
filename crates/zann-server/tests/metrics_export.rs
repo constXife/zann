@@ -54,7 +54,7 @@ impl TestApp {
             secret_policies,
             secret_default_policy,
         };
-        let app = zann_server::bootstrap::build_app(&metrics_config, state);
+        let app = zann_server::bootstrap::build_app(&metrics_config, state, false);
 
         Self {
             _guard: guard,
