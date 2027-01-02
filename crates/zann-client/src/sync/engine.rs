@@ -252,7 +252,7 @@ impl SyncEngine {
                 )
                 .await?;
                 let pushed_count = pending.len();
-                let (server_head, pushed) = validate_push_response(
+                let pushed = validate_push_response(
                     vault.scope(),
                     vault.payload_key(),
                     pending,
@@ -260,25 +260,17 @@ impl SyncEngine {
                     response,
                 )
                 .map_err(|error| map_wire_error(operation_id, SyncStage::Push, error))?;
-                let plan = PushCommitPlan::new(
-                    vault.scope(),
-                    cursor.clone(),
-                    last_seq,
-                    server_head.clone(),
-                    pushed,
-                )
-                .map_err(|_| {
-                    SyncError::new(operation_id, SyncErrorKind::Internal, SyncStage::Push)
-                })?;
+                let plan = PushCommitPlan::new(vault.scope(), cursor.clone(), last_seq, pushed)
+                    .map_err(|_| {
+                        SyncError::new(operation_id, SyncErrorKind::Internal, SyncStage::Push)
+                    })?;
                 let receipt = tokio::spawn(Arc::clone(&self.local).commit_push(plan))
                     .await
                     .map_err(|_| {
                         SyncError::new(operation_id, SyncErrorKind::Internal, SyncStage::Push)
                     })?
                     .map_err(|error| map_store_error(operation_id, SyncStage::Push, error))?;
-                if receipt.pending_deleted() != pushed_count
-                    || receipt.server_head_hint() != &server_head
-                {
+                if receipt.pending_deleted() != pushed_count {
                     return Err(SyncError::new(
                         operation_id,
                         SyncErrorKind::Local,
@@ -1483,10 +1475,7 @@ mod tests {
                             ),
                         );
                 }
-                Ok(PushCommitReceipt::new(
-                    commit.changes().len(),
-                    commit.server_head_hint().clone(),
-                ))
+                Ok(PushCommitReceipt::new(commit.changes().len()))
             })
         }
 
@@ -2525,7 +2514,6 @@ mod tests {
                 server_seq: 6,
                 server_updated_at: TIMESTAMP.to_string(),
             }],
-            new_cursor: cursor_string(6),
         });
 
         let error = fixture
@@ -2572,7 +2560,6 @@ mod tests {
                 server_seq: 6,
                 server_updated_at: TIMESTAMP.to_string(),
             }],
-            new_cursor: cursor_string(6),
         });
         let (retry_operation, _) = SessionOperation::new(Instant::now() + Duration::from_secs(30));
         let retry = fixture
@@ -2684,7 +2671,6 @@ mod tests {
                 })
                 .collect(),
             conflicts: Vec::new(),
-            new_cursor: cursor_string(first_seq + ids.len() as i64 - 1),
         };
         let (first, rest) = created.split_at(MAX_PENDING_CHANGES);
         fixture
@@ -2772,7 +2758,6 @@ mod tests {
                 },
             ],
             conflicts: Vec::new(),
-            new_cursor: cursor_string(7),
         });
 
         let outcome = fixture

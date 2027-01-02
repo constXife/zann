@@ -3537,7 +3537,7 @@ mod tests {
     use super::*;
     use crate::config::{
         ClientId, ConnectionMetadata, CredentialActivation, CredentialBundle, CredentialId,
-        CredentialPortError, LegacyCredentialLocator, LegacyCredentialSource,
+        CredentialPortError,
     };
 
     const ADDRESS: &str = "https://session.test";
@@ -3661,17 +3661,6 @@ mod tests {
                 .expect("credential values lock")
                 .remove(&credential_id.to_string());
             Ok(())
-        }
-    }
-
-    struct EmptyLegacyCredentials;
-
-    impl LegacyCredentialSource for EmptyLegacyCredentials {
-        fn get(
-            &self,
-            _locator: &LegacyCredentialLocator,
-        ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-            Ok(None)
         }
     }
 
@@ -3987,11 +3976,7 @@ mod tests {
             let repository = ConfigRepository::new(paths.clone());
             let store = Arc::new(MemoryStore::default());
             repository
-                .initialize(
-                    &ClientId::new("test").expect("client id"),
-                    store.as_ref(),
-                    &EmptyLegacyCredentials,
-                )
+                .initialize(store.as_ref())
                 .expect("initialize config");
             let connection_id = ConnectionId::deterministic("session", address);
             let mut metadata = ConnectionMetadata::new("session", address);

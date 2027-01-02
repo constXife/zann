@@ -395,16 +395,14 @@ Shared client state MUST satisfy all of the following:
 
 Config v2 uses `client-config.json`, a permanent sibling
 `client-config.lock`, a single predecessor backup and a normally absent durable
-restore journal. Legacy `config.json` remains a read-only migration source
-until every old writer is retired. The v2 migration stores and verifies
-deterministic repository- and source-bound credential references before its
-atomic publish, records a digest of the legacy config and known-host files, and
-fails explicitly if an older client later changes those files. The repository
-binding uses the canonical config root so two concurrently used copies cannot
-address the same global OS credential. Relocating a migrated root therefore
-requires an explicit repository migration; clients MUST NOT silently
-reinterpret its credential references at a new path. A future schema version
-is not treated as corruption and MUST NOT be replaced from an older backup.
+restore journal. New roots initialize directly into Config v2 without reading
+legacy `config.json` or `known_hosts.json` files (legacy Config v1 migration
+has been removed). Existing on-disk Config v2 files containing optional
+`migration` or `legacy_known_hosts` metadata remain parseable. Credential
+references are repository-bound to the canonical config root so two
+concurrently used copies cannot address the same global OS credential. A future
+schema version is not treated as corruption and MUST NOT be replaced from an
+older backup.
 
 Authenticated account KDF identities live only in Config v2's
 `account_identities`, scoped to connection and credential profile. Device unlock
@@ -439,19 +437,13 @@ keeps native cancellation/status independent of a fully occupied worker pool.
 
 
 If the primary is absent while the predecessor backup exists, initialization
-MUST stop for explicit recovery; it MUST NOT create defaults or remigrate
-legacy state. A recovered revision must be newer than the potentially lost
-primary generation. Credential references produced by migration are bound to
-the source digest so a rejected attempt can leave only an unreachable orphan,
-not poison a retry. Every client claims its own legacy projection atomically.
+MUST stop for explicit recovery; it MUST NOT create defaults. A recovered
+revision must be newer than the potentially lost primary generation.
 Canonical writers accept only registered, versioned namespace schemas; raw
-JSON namespace/extension writers are forbidden. Unknown non-security legacy
-extensions stay in the digest-pinned source and only their paths may be
-recorded in canonical state. Unknown KDF and credential-profile fields MUST
-fail migration rather than be ignored. Credential references are published
-only by a repository transaction that stores and verifies the secret first. A
-two-valid-generation restore MUST be recoverable idempotently from its durable
-journal after every crash point.
+JSON namespace/extension writers are forbidden. Credential references are
+published only by a repository transaction that stores and verifies the secret
+first. A two-valid-generation restore MUST be recoverable idempotently from its
+durable journal after every crash point.
 
 These locking and atomicity guarantees cover cooperative writers on local
 filesystems. The root MUST be private and static symlink/non-regular targets
@@ -492,18 +484,6 @@ cannot alias two logical tuples. Linux and macOS use separate versioned,
 injectively encoded service and account components, so backend-specific
 matching rules cannot collapse two logical tuples there either.
 
-Legacy CLI migration uses a separate read-only compatibility port; generic
-`SecretStore` cannot select, rewrite or delete a legacy entry. That port reads,
-but never rewrites or normalizes, service `zann-cli` accounts named
-`access::<context>::<profile>` and `service::<context>::<profile>`.
-Because that historical delimiter is non-injective, an external lookup MUST
-fail closed when either component itself contains `::`; an inline legacy value
-may still be migrated without consulting that ambiguous account. On Windows,
-potential external accounts MUST be ASCII, all case-fold-equivalent logical
-accounts MUST be rejected before the first OS read, and the compatibility
-reader MUST verify the exact stored TargetName and account metadata before
-returning a value. An inline value does not consult the case-insensitive legacy
-reader.
 Backend namespace and value limits MUST be preflighted for the complete bundle
 before its first write.
 
@@ -701,7 +681,6 @@ the current scope; they do not permit additional call sites or dependencies.
 | ID | Owner | Frozen legacy scope | Risk | Compensating control | Removal condition |
 |---|---|---|---|---|---|
 | MIG-006 | `@constXife` | remaining `apps/cosmic/src/screens/vault.rs` and its screen submodules; Connect and unlock routing/admission/focus/idle policy are extracted and excluded | divergent UI behaviour and stale async results | native vault operation-ID tests; shared Connect/unlock policy tests, FFI conformance, scoped recovery and native cancellation tests prevent reintroducing extracted policy | remaining native flows consume `zann-flows` and `zann-ui-core`; shell-local flow policy is deleted (ADR phase 6); [#258](https://github.com/constXife/zann/issues/258), expires 2027-02-15 |
-| MIG-009 | `@constXife` | `zann-db` local vault key binding (`bind_cache_key_fingerprints_in`, the leased claim) the catalog slug check in `zann-client-sqlite::reconcile_catalog_rows`, and `SyncCursorRepo::adopt_legacy_last_seq` from the checkpoint load: a pre-`0002` remote vault with the internal `local::<id>` slug and no bound key, and its cursor without `last_seq` | a legacy projection claimed under a key it was not encrypted with | adoption only when every cached item carries the catalog-proven key fingerprint and every pending change has its item; a cursor's sequence is recorded only while `last_seq` is NULL and the cursor is unchanged; `crates/zann-db/tests/local_legacy_projection.rs` | no database predating migration `0002` remains (every legacy device has synced once); expires 2027-02-13 |
 
 The entries that still predate the exception policy have `@constXife` as owner;
 their ADR removal phase temporarily replaces calendar expiry and the accepted
@@ -761,25 +740,24 @@ callable legacy policy is not complete.
 
 ### Tauri retirement (#249)
 
-`apps/desktop` and its build/test/WebDriver jobs are removed. MIG-001, MIG-003
-and MIG-004 are retired with their implementations. MIG-005 retains its
-grandfathered review date; MIG-006 uses issue-linked calendar expiry. The
-remaining exceptions retain only the COSMIC debt listed above. MIG-009 is unrelated and remains unchanged.
+`apps/desktop` and its build/test/WebDriver jobs are removed. MIG-001, MIG-003,
+MIG-004, MIG-005 and MIG-009 are retired with their implementations; MIG-006
+uses issue-linked calendar expiry. The remaining exception retains only the
+COSMIC flow debt listed above.
 Native applications use the canonical server backup importer (#243) and shared
 password/passphrase generator. Product icons live in `assets/icons`, outside
 client shells. The `desktop` Config v2 namespace, native preference files and
-crypto/config migration fixtures remain canonical shared state.
+crypto golden fixtures remain canonical shared state.
 
 ### Completed local-vault and persistence migrations
 
-MIG-002, MIG-007 and MIG-008 are complete. `zann-core` contains pure domain fields;
+MIG-002, MIG-007, MIG-008 and MIG-009 are complete. `zann-core` contains pure domain fields;
 SQLx row decoding and JSON column envelopes are owned by `zann-db`. The local
 vault port is `zann-client::app::local::LocalVaultService`; its SQLite/native
 implementation is `zann-client-sqlite::local_vault`. The optional `local-vault`
 feature composes keystore unlocking and backup/snapshot/verify implementations.
 `LocalVault::open` requires an explicit `LocalVaultPorts` bundle: `Keystore`,
-`HardwareAuthenticator`, `CredentialStore` and the read-only
-`LegacyCredentialSource`. `LocalVaultPorts::system_default` composes the desktop
+`HardwareAuthenticator` and `CredentialStore`. `LocalVaultPorts::system_default` composes the desktop
 backends once for the URI and file-location factories;
 `LocalVaultPorts::with_platform_secrets` takes a shell's own `Keystore` and
 `SecretStore` and keeps credential account naming in `OsCredentialStore`.

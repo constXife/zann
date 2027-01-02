@@ -5,8 +5,6 @@ mod support;
 
 #[path = "local_vault/backup_round_trip.rs"]
 mod backup_round_trip;
-#[path = "local_vault/config_compat.rs"]
-mod config_compat;
 #[path = "local_vault/kdf_identity.rs"]
 mod kdf_identity;
 #[path = "local_vault/master_password.rs"]

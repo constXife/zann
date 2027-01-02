@@ -1,5 +1,64 @@
 use super::*;
 
+pub(super) fn normalize_address(address: &str, path: &str) -> Result<String, ConfigError> {
+    let mut parsed = Url::parse(address).map_err(|error| ConfigError::InvalidConfig {
+        path: path.to_string(),
+        reason: format!("invalid server URL: {error}"),
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(ConfigError::InvalidConfig {
+            path: path.to_string(),
+            reason: "server URL scheme must be http or https".to_string(),
+        });
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ConfigError::InvalidConfig {
+            path: path.to_string(),
+            reason: "server URL must not contain userinfo".to_string(),
+        });
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(ConfigError::InvalidConfig {
+            path: path.to_string(),
+            reason: "server URL must not contain a query or fragment".to_string(),
+        });
+    }
+    if parsed.host().is_none() || parsed.cannot_be_a_base() {
+        return Err(ConfigError::InvalidConfig {
+            path: path.to_string(),
+            reason: "server URL must have a network host".to_string(),
+        });
+    }
+    if parsed.path().contains('%') {
+        return Err(ConfigError::InvalidConfig {
+            path: path.to_string(),
+            reason: "percent-encoded server URL paths are not supported".to_string(),
+        });
+    }
+    let normalized_domain = match parsed.host() {
+        Some(Host::Domain(domain)) if domain.ends_with('.') => {
+            let domain = domain.strip_suffix('.').unwrap_or_default();
+            if domain.is_empty() || domain.ends_with('.') {
+                return Err(ConfigError::InvalidConfig {
+                    path: path.to_string(),
+                    reason: "server URL has an invalid DNS trailing dot".to_string(),
+                });
+            }
+            Some(domain.to_string())
+        }
+        _ => None,
+    };
+    if let Some(domain) = normalized_domain {
+        parsed
+            .set_host(Some(&domain))
+            .map_err(|error| ConfigError::InvalidConfig {
+                path: path.to_string(),
+                reason: format!("invalid normalized server host: {error}"),
+            })?;
+    }
+    Ok(parsed.to_string().trim_end_matches('/').to_string())
+}
+
 pub(super) fn validate_config(config: &ConfigV2) -> Result<(), ConfigError> {
     if config.schema_version != CONFIG_SCHEMA_VERSION {
         return Err(ConfigError::InvalidConfig {

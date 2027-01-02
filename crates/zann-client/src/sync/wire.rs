@@ -140,7 +140,6 @@ pub(crate) struct PushResponseWire {
     pub(crate) applied_changes: Vec<AppliedPushChangeWire>,
     #[serde(default)]
     pub(crate) conflicts: Vec<PushConflictWire>,
-    pub(crate) new_cursor: String,
 }
 
 #[derive(Deserialize)]
@@ -774,8 +773,7 @@ pub(crate) fn validate_push_response(
     pending: Vec<PendingProof>,
     states: Vec<ItemState>,
     response: PushResponseWire,
-) -> Result<(SyncCursor, Vec<PushCommitChange>), WireError> {
-    let server_head = SyncCursor::new(response.new_cursor)?;
+) -> Result<Vec<PushCommitChange>, WireError> {
     let expected_ids = pending
         .iter()
         .map(PendingProof::item_id)
@@ -865,7 +863,7 @@ pub(crate) fn validate_push_response(
     if !applied.is_empty() || !state_by_id.is_empty() {
         return Err(WireError::new(WireErrorKind::Page));
     }
-    Ok((server_head, changes))
+    Ok(changes)
 }
 
 fn validate_personal_history(

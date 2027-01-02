@@ -73,14 +73,6 @@ impl ClientPaths {
         LockKind::AuthOperation.path_in(&self.root)
     }
 
-    pub fn legacy_config(&self) -> PathBuf {
-        self.root.join(LEGACY_CONFIG_FILENAME)
-    }
-
-    pub fn legacy_known_hosts(&self) -> PathBuf {
-        self.root.join(LEGACY_KNOWN_HOSTS_FILENAME)
-    }
-
     pub fn local_db(&self) -> PathBuf {
         self.local_db.clone()
     }

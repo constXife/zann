@@ -9,7 +9,6 @@ pub use v2::{
     CredentialPortErrorKind, CredentialProfile, CredentialProfileAnchor, CredentialSecret,
     CredentialSecretError, CredentialStore, CredentialTransactionOutcome,
     CredentialTransactionWarning, DesktopBackupSettings, DesktopNamespace,
-    LegacyCredentialAccountSemantics, LegacyCredentialLocator, LegacyCredentialSource,
     MasterKeyFingerprintBindingOutcome, MigrationStamp, SyncCommitLease, SYNC_COMMIT_LOCK_FILENAME,
 };
 #[cfg(feature = "session")]

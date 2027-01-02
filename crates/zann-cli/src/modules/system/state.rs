@@ -5,7 +5,7 @@ use std::sync::Arc;
 use zann_client::config::{
     ClientId, ClientNamespace, ConfigRepository, ConnectionId, CredentialStore,
 };
-use zann_client::credentials::{OsCredentialStore, OsLegacyCredentialSource};
+use zann_client::credentials::OsCredentialStore;
 
 pub struct ContextView {
     pub id: ConnectionId,
@@ -27,11 +27,7 @@ impl CliState {
         let repository = ConfigRepository::new(zann_client::config::ClientPaths::new(root));
         let credentials = Arc::new(OsCredentialStore::system_default());
         let client_id = ClientId::new("cli")?;
-        repository.initialize(
-            &client_id,
-            credentials.as_ref(),
-            &OsLegacyCredentialSource::system_default(),
-        )?;
+        repository.initialize(credentials.as_ref())?;
         Self::from_repository(repository, credentials, client_id)
     }
     pub fn from_repository(

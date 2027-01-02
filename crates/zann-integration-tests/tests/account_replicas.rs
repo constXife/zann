@@ -19,7 +19,7 @@ pub(super) fn client(root: &Path, credentials: Arc<Credentials>) -> AppClient {
         SessionClient::new(ClientId::new("desktop").unwrap()),
         Arc::new(SqliteSyncStoreFactory::new(&root.join("local.sqlite")).unwrap()),
     );
-    app.initialize(credentials.as_ref()).unwrap();
+    app.initialize().unwrap();
     app
 }
 pub(super) fn add_account(

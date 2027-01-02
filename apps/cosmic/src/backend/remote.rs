@@ -8,7 +8,7 @@ use zann_client::app::{
     PasswordRegistrationRequest, PrepareConnectionOutcome, PreparedConnection,
     SessionCancellationHandle, SessionClient, SessionError, SessionErrorKind, SessionOperation,
 };
-use zann_client::credentials::{OsCredentialStore, OsLegacyCredentialSource};
+use zann_client::credentials::OsCredentialStore;
 use zann_client::oidc::{OidcBrowserErrorKind, OidcBrowserLogin, OidcCallback};
 use zann_client_sqlite::local_vault::initialize_database;
 use zann_client_sqlite::SqliteSyncStoreFactory;
@@ -69,9 +69,7 @@ impl Remote {
             SessionClient::new(client_id),
             sync_factory,
         ));
-        client
-            .initialize(&OsLegacyCredentialSource::system_default())
-            .map_err(|err| err.to_string())?;
+        client.initialize().map_err(|err| err.to_string())?;
         Ok(Self {
             runtime,
             client,

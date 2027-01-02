@@ -109,17 +109,6 @@ impl CredentialStore for TestCredentialStore {
     }
 }
 
-struct EmptyLegacyCredentials;
-
-impl LegacyCredentialSource for EmptyLegacyCredentials {
-    fn get(
-        &self,
-        _locator: &LegacyCredentialLocator,
-    ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-        Ok(None)
-    }
-}
-
 fn repository(temp: &TempDir) -> ConfigRepository {
     ConfigRepository::new(ClientPaths::new(temp.path()))
 }
@@ -129,12 +118,8 @@ fn client_id(value: &str) -> ClientId {
 }
 
 fn initialize(repo: &ConfigRepository) {
-    repo.initialize(
-        &client_id("test"),
-        &TestCredentialStore::default(),
-        &EmptyLegacyCredentials,
-    )
-    .expect("initialize empty config");
+    repo.initialize(&TestCredentialStore::default())
+        .expect("initialize empty config");
 }
 
 fn identity(label: &str) -> ConfigIdentity {
@@ -580,13 +565,17 @@ fn authenticated_conflicts_fail_before_ports_and_leave_primary_unchanged() {
 #[test]
 fn authenticated_known_host_identity_and_storage_are_exact_cas() {
     let temp = TempDir::new().expect("tempdir");
-    fs::write(
-        temp.path().join(LEGACY_KNOWN_HOSTS_FILENAME),
-        r#"{"https://KNOWN.test:443/":"pin-one"}"#,
-    )
-    .expect("known hosts");
     let repo = repository(&temp);
     initialize(&repo);
+    let mut seeded = repo.snapshot().expect("snapshot").into_config();
+    seeded
+        .legacy_known_hosts
+        .insert("https://KNOWN.test:443/".to_string(), "pin-one".to_string());
+    fs::write(
+        repo.paths().config(),
+        serde_json::to_vec_pretty(&seeded).expect("serialize seeded config"),
+    )
+    .expect("seed legacy known host");
     let store = TestCredentialStore::default();
     let base_identity = identity("identity");
     let created = commit(

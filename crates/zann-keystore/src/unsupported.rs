@@ -1,6 +1,5 @@
 use crate::{
-    Keystore, KeystoreError, KeystoreStatus, KeystoreStatusReason, LegacySecretSource, SecretStore,
-    SecretValue,
+    Keystore, KeystoreError, KeystoreStatus, KeystoreStatusReason, SecretStore, SecretValue,
 };
 
 /// Fallback for platforms with no OS credential store wired up. Every call
@@ -20,17 +19,6 @@ impl SecretStore for UnsupportedKeystore {
 
     fn delete(&self, service: &str, account: &str) -> Result<(), KeystoreError> {
         self.validate_namespace(service, account)?;
-        Err(KeystoreError::Unsupported)
-    }
-}
-
-impl LegacySecretSource for UnsupportedKeystore {
-    fn get_legacy(
-        &self,
-        service: &str,
-        account: &str,
-    ) -> Result<Option<SecretValue>, KeystoreError> {
-        crate::validate_secret_store_namespace(service, account)?;
         Err(KeystoreError::Unsupported)
     }
 }

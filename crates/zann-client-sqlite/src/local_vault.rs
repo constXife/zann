@@ -9,7 +9,7 @@ use zann_client::app::{
     AccountKeyCheck, AppClient, ClientId, ClientPaths, ConfigIdentity, SessionClient,
     SessionOperation,
 };
-use zann_client::config::{ConfigRepository, CredentialStore, LegacyCredentialSource};
+use zann_client::config::{ConfigRepository, CredentialStore};
 use zann_core::{ItemCounts as DomainItemCounts, ItemListParams, ItemsService};
 use zann_crypto::crypto::SecretKey;
 #[cfg(any(debug_assertions, test, feature = "test-support"))]
@@ -33,7 +33,6 @@ pub struct LocalVault {
     backup_keys: Arc<dyn zann_keystore::BiometricKeyStore>,
     authenticator: Arc<dyn HardwareAuthenticator>,
     credentials: Arc<dyn CredentialStore>,
-    legacy_credentials: Arc<dyn LegacyCredentialSource>,
     runtime: Runtime,
     /// Behind a lock because a snapshot restore replaces the database under it.
     /// `SqlitePool` is a handle, so reads take a clone rather than hold the lock
@@ -293,9 +292,7 @@ impl LocalVault {
 
     fn app_client(&self) -> LocalResult<AppClient> {
         let client = self.app_client_handle()?;
-        client
-            .initialize(self.legacy_credentials.as_ref())
-            .map_err(unlock::keyring_error)?;
+        client.initialize().map_err(unlock::keyring_error)?;
         Ok(client)
     }
 }
@@ -337,7 +334,6 @@ impl LocalVault {
             backup_keys,
             authenticator,
             credentials,
-            legacy_credentials,
         } = ports;
         let runtime = Runtime::new().map_err(|err| LocalError::InvalidArgument(err.to_string()))?;
         let root = location.root().to_path_buf();
@@ -371,7 +367,6 @@ impl LocalVault {
             backup_keys,
             authenticator,
             credentials,
-            legacy_credentials,
             runtime,
             pool: Mutex::new(database),
             recovery: Mutex::new(None),

@@ -26,7 +26,6 @@ pub(crate) async fn sync_push(
         applied: result.applied,
         applied_changes: result.applied_changes,
         conflicts: result.conflicts,
-        new_cursor: result.new_cursor,
     })
     .into_response()
 }
@@ -49,7 +48,6 @@ pub(crate) async fn sync_shared_push(
         applied: result.applied,
         applied_changes: result.applied_changes,
         conflicts: result.conflicts,
-        new_cursor: result.new_cursor,
     })
     .into_response()
 }

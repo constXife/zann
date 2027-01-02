@@ -152,9 +152,6 @@ pub(crate) struct SyncPushResponse {
     pub(crate) applied: Vec<String>,
     pub(crate) applied_changes: Vec<SyncAppliedChange>,
     pub(crate) conflicts: Vec<SyncPushConflict>,
-    /// Deprecated, non-advancing compatibility field. Push does not prove that
-    /// the caller observed intervening pull changes, so the server emits zero.
-    pub(crate) new_cursor: String,
 }
 
 #[derive(Serialize, JsonSchema)]

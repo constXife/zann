@@ -8,7 +8,7 @@ use zann_client::app::{
     AppClient, ClientId, ClientPaths, LoginPassword, PasswordLoginRequest,
     PasswordRegistrationRequest, PrepareConnectionOutcome, SessionClient, SessionOperation,
 };
-use zann_client::credentials::{OsCredentialStore, OsLegacyCredentialSource};
+use zann_client::credentials::OsCredentialStore;
 use zann_client_sqlite::SqliteSyncStoreFactory;
 use zann_db::{connect_sqlite_file_with_max, migrate_local, SqliteFileLocation};
 
@@ -63,9 +63,7 @@ fn remote_login_create_master_then_relogin_unlock() {
         SessionClient::new(ClientId::new("desktop").expect("client id")),
         Arc::new(SqliteSyncStoreFactory::new(database.path()).expect("sync factory")),
     );
-    client
-        .initialize(&OsLegacyCredentialSource::system_default())
-        .expect("initialize client");
+    client.initialize().expect("initialize client");
     let prepared = match runtime
         .block_on(client.prepare_connection(&server_url, "Remote", "default"))
         .expect("prepare connection")
@@ -145,9 +143,7 @@ fn second_device_unlocks_the_synced_personal_vault() {
             SessionClient::new(ClientId::new("desktop").expect("client id")),
             Arc::new(SqliteSyncStoreFactory::new(database.path()).expect("sync factory")),
         );
-        client
-            .initialize(&OsLegacyCredentialSource::system_default())
-            .expect("initialize client");
+        client.initialize().expect("initialize client");
         let prepared = match runtime
             .block_on(client.prepare_connection(&server_url, "Remote", "default"))
             .expect("prepare connection")

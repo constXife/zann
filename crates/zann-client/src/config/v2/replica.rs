@@ -56,7 +56,6 @@ impl ConfigRepository {
             self.paths.restore_journal(),
             self.paths.credential_transaction_journal(),
             self.paths.auth_operation_intent(),
-            self.paths.legacy_config(),
         ] {
             if validate_regular_file_if_exists(&path)? {
                 let bytes = Zeroizing::new(read_file(

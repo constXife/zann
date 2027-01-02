@@ -867,7 +867,6 @@ async fn sync_push(Json(_payload): Json<SyncPushRequest>) -> (StatusCode, Json<S
         applied: Vec::new(),
         applied_changes: Vec::new(),
         conflicts: Vec::new(),
-        new_cursor: String::new(),
     })
 }
 
@@ -889,7 +888,6 @@ async fn sync_shared_push(
         applied: Vec::new(),
         applied_changes: Vec::new(),
         conflicts: Vec::new(),
-        new_cursor: String::new(),
     })
 }
 

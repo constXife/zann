@@ -72,7 +72,6 @@ impl ConfigRepository {
             "recheck config before credential intent",
         )?;
         let current_config = parse_config(&self.paths.config(), &current_primary)?;
-        self.ensure_legacy_unchanged(&current_config)?;
         if byte_digest(&current_primary) != plan.journal.source_primary.raw_digest {
             let actual = current_config.revision;
             return Err(if actual == expected_revision {
@@ -164,7 +163,6 @@ impl ConfigRepository {
             }
             let previous_bytes = read_file(&primary_path, "read config")?;
             let latest = parse_config(&primary_path, &previous_bytes)?;
-            self.ensure_legacy_unchanged(&latest)?;
             if latest.revision != expected_revision {
                 return Err(ConfigError::RevisionConflict {
                     expected: expected_revision,
@@ -411,7 +409,6 @@ impl ConfigRepository {
         }
         let source_primary_bytes = read_file(&primary_path, "read config")?;
         let config = parse_config(&primary_path, &source_primary_bytes)?;
-        self.ensure_legacy_unchanged(&config)?;
         let source_backup = self.read_optional_durable_config_with_digest(&self.paths.backup())?;
         Ok(CredentialTransactionSource {
             config,

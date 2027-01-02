@@ -218,10 +218,6 @@ pub struct PushCommit {
     pub(super) scope: LocalSyncScope,
     pub(super) expected_cursor: Option<String>,
     pub(super) expected_last_seq: Option<i64>,
-    /// The server head returned by push. This is deliberately a hint and is
-    /// never persisted as the local pull cursor: doing so could skip remote
-    /// changes committed between the prior pull and this push.
-    pub(super) server_head_hint: String,
     pub(super) outcomes: Vec<PushOutcome>,
 }
 
@@ -230,14 +226,12 @@ impl PushCommit {
         scope: LocalSyncScope,
         expected_cursor: Option<String>,
         expected_last_seq: Option<i64>,
-        server_head_hint: String,
         outcomes: Vec<PushOutcome>,
     ) -> Result<Self, LocalSyncError> {
         let commit = Self {
             scope,
             expected_cursor,
             expected_last_seq,
-            server_head_hint,
             outcomes,
         };
         validate_push(&commit)?;
@@ -249,7 +243,6 @@ impl PushCommit {
 pub struct PushReceipt {
     pub(super) applied: usize,
     pub(super) pending_deleted: usize,
-    pub(super) server_head_hint: String,
     pub(super) last_seq: Option<i64>,
 }
 
@@ -260,10 +253,6 @@ impl PushReceipt {
 
     pub fn pending_deleted(&self) -> usize {
         self.pending_deleted
-    }
-
-    pub fn server_head_hint(&self) -> &str {
-        &self.server_head_hint
     }
 
     pub fn last_seq(&self) -> Option<i64> {

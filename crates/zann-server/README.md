@@ -97,22 +97,14 @@ password field `value` is accepted and the configured default secret policy is
 added automatically. Pass an explicit non-secret `--type-id` for generic typed
 items.
 
-`provision retype-item` is an explicit repair helper for legacy items whose
-stored type no longer matches the server contract. It decrypts and validates
-the current payload and every retained history payload in memory, rewrites only
-their type metadata, and commits the item, history, and change record in one
-transaction. No plaintext is printed or written to disk. Both source and target
-types and the versioned current and retained-history encodings are required; a
-mismatch fails closed. Use `--source-format typed-v1` and
-`--history-source-format typed-v1` when both generations use the canonical
-typed encoding. The explicit `legacy-secret-v0` format is restricted to source
-type `secret` and migrates the historical strict `{value, policy, meta}` shape.
-It may be selected independently for retained history after a current payload
-has already been rewritten. The current payload snapshot created by the command
-always uses `--source-format`; only history that predates the command uses
-`--history-source-format`. Neither historical encoding is recognized by normal
-secret API reads. Use `--if-exists` only for idempotent bootstrap migrations
-where an absent legacy item is expected.
+`provision retype-item` is an explicit repair helper for items whose stored
+type no longer matches the server contract. It decrypts and validates the
+current canonical typed payload and every retained history payload in memory,
+rewrites only their type metadata, and commits the item, history, and change
+record in one transaction. No plaintext is printed or written to disk. Both
+source and target types are required; a mismatch fails closed. Use
+`--if-exists` only for idempotent bootstrap migrations where an absent item is
+expected.
 
 ## Secret policies
 

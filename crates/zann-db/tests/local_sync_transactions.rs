@@ -1208,7 +1208,6 @@ async fn push_writer_preflights_corrupt_pending_body_before_item_or_delete_cas()
         fixture.scope,
         Some("cursor-1".to_string()),
         Some(1),
-        "server-head-5".to_string(),
         vec![outcome],
     )
     .expect("valid pre-corruption push plan");
@@ -2295,7 +2294,6 @@ async fn commit_push_updates_items_deletes_exact_pending_and_keeps_pull_cursor()
         fixture.scope,
         Some("cursor-1".to_string()),
         Some(1),
-        "server-head-9".to_string(),
         vec![applied_outcome],
     )
     .expect("valid push plan");
@@ -2306,7 +2304,6 @@ async fn commit_push_updates_items_deletes_exact_pending_and_keeps_pull_cursor()
 
     assert_eq!(receipt.applied(), 1);
     assert_eq!(receipt.pending_deleted(), 1);
-    assert_eq!(receipt.server_head_hint(), "server-head-9");
     assert_eq!(receipt.last_seq(), Some(1));
     let stored = LocalItemRepo::new(&fixture.pool)
         .get_by_id(fixture.scope.storage_id, item_id)
@@ -2469,7 +2466,6 @@ async fn push_accepts_coalesced_create_update_restore_and_delete_above_pending_b
         fixture.scope,
         Some("cursor-1".to_string()),
         Some(1),
-        "server-head-coalesced".to_string(),
         outcomes,
     )
     .expect("valid coalesced push plan");
@@ -2595,7 +2591,6 @@ async fn applied_delete_becomes_clean_tombstone_then_pull_can_restore_it() {
         fixture.scope,
         Some("cursor-1".to_string()),
         Some(1),
-        "server-head-delete".to_string(),
         vec![applied],
     )
     .expect("valid delete push");
@@ -3425,7 +3420,6 @@ async fn push_pending_delete_failpoint_rolls_back_prior_item_mutation() {
         fixture.scope,
         Some("cursor-1".to_string()),
         Some(1),
-        "server-head-5".to_string(),
         vec![outcome],
     )
     .expect("valid push rollback plan");
@@ -3491,7 +3485,6 @@ async fn any_conflict_fails_closed_with_canonical_pending_and_history_unchanged(
             fixture.scope,
             Some("cursor-1".to_string()),
             Some(1),
-            "server-head-conflict".to_string(),
             vec![applied, PushOutcome::conflict()],
         ),
         "a conflicted batch must be rejected before persistence",

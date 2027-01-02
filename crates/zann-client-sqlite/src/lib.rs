@@ -53,7 +53,7 @@ use zann_db::local::{
     LocalProjectionReadError, LocalStorage, LocalStorageProof, LocalStorageRepo, LocalSyncError,
     LocalSyncGenerationProof, LocalSyncRepo, LocalSyncScope, LocalVault, LocalVaultKeyBindError,
     LocalVaultRepo, PendingChangeRepo, PullChange, PullPage, PushCommit, PushOutcome,
-    ResetProjection, SyncCursorRepo,
+    ResetProjection,
 };
 use zann_db::{ExistingSqliteDatabase, SqlitePool};
 
@@ -566,17 +566,12 @@ impl SqliteSyncStore {
             .map(|value| SyncCursor::new(value.clone()))
             .transpose()
             .map_err(map_model_error)?;
-        let mut last_seq = page
+        let last_seq = page
             .checkpoint
             .and_then(|value| value.last_seq)
             .map(SyncSeq::new)
             .transpose()
             .map_err(map_model_error)?;
-        if let (None, Some(cursor)) = (last_seq, cursor.as_ref()) {
-            if cursor.sequence() > 0 {
-                last_seq = Some(self.adopt_legacy_last_seq(scope, cursor).await?);
-            }
-        }
         let pending = page
             .pending
             .iter()
@@ -585,30 +580,6 @@ impl SqliteSyncStore {
         SyncCheckpoint::new(cursor, last_seq, pending)
             .map(|checkpoint| checkpoint.with_more_pending(page.more_pending))
             .map_err(map_model_error)
-    }
-
-    /// MIG-009: a cursor written before migration 0002 added `last_seq` keeps
-    /// its sequence only inside the cursor. The current engine never writes a
-    /// cursor past zero without one, so this records it once, idempotently;
-    /// a cursor that changed meanwhile is a stale checkpoint.
-    async fn adopt_legacy_last_seq(
-        &self,
-        scope: SyncScope,
-        cursor: &SyncCursor,
-    ) -> Result<SyncSeq, SyncStoreError> {
-        let adopted = SyncCursorRepo::new(self.database.pool())
-            .adopt_legacy_last_seq(
-                scope.storage_id(),
-                scope.vault_id(),
-                cursor.as_str(),
-                cursor.sequence(),
-            )
-            .await
-            .map_err(|_| store_error(SyncStoreErrorKind::Unavailable))?;
-        if !adopted {
-            return Err(store_error(SyncStoreErrorKind::StaleCheckpoint));
-        }
-        SyncSeq::new(cursor.sequence()).map_err(map_model_error)
     }
 
     async fn item_states(
@@ -785,7 +756,6 @@ impl SqliteSyncStore {
                 .expected_cursor()
                 .map(|value| value.as_str().to_string()),
             commit.expected_last_seq().map(SyncSeq::get),
-            commit.server_head_hint().as_str().to_string(),
             outcomes,
         )
         .map_err(map_local_sync_error)?;
@@ -806,12 +776,7 @@ impl SqliteSyncStore {
             .verify_identity()
             .await
             .map_err(|_| store_error(SyncStoreErrorKind::CommitOutcomeUnknown))?;
-        let server_head =
-            SyncCursor::new(receipt.server_head_hint().to_string()).map_err(map_model_error)?;
-        Ok(PushCommitReceipt::new(
-            receipt.pending_deleted(),
-            server_head,
-        ))
+        Ok(PushCommitReceipt::new(receipt.pending_deleted()))
     }
 }
 
@@ -971,13 +936,8 @@ async fn reconcile_catalog_rows(
             remote.plane,
             remote.vault_key_envelope,
         )?;
-        // MIG-009: a vault that predates migration 0002 still carries the
-        // internal slug it derived from its id; the key bind adopts the
-        // catalog's slug once every cached item proves the key.
-        let legacy_slug =
-            local.cache_key_fp.is_none() && local.slug == LocalVault::local_slug(remote.id);
         if local.storage_id != storage.id
-            || (local.slug != remote.slug && !legacy_slug)
+            || local.slug != remote.slug
             || local.name != remote.name
             || local.kind != kind
             || local.is_default
@@ -1093,13 +1053,8 @@ async fn reconcile_catalog_rows_for_test(
             remote.plane,
             remote.vault_key_envelope,
         )?;
-        // MIG-009: a vault that predates migration 0002 still carries the
-        // internal slug it derived from its id; the key bind adopts the
-        // catalog's slug once every cached item proves the key.
-        let legacy_slug =
-            local.cache_key_fp.is_none() && local.slug == LocalVault::local_slug(remote.id);
         if local.storage_id != storage.id
-            || (local.slug != remote.slug && !legacy_slug)
+            || local.slug != remote.slug
             || local.name != remote.name
             || local.kind != kind
             || local.is_default
@@ -1800,10 +1755,10 @@ mod tests {
     use crate::test_support::CanonicalTempDir;
     use serde_json::json;
     use zann_client::config::{
-        ClientId, ConnectionMetadata, CredentialActivation, CredentialBundle, CredentialPortError,
-        CredentialSecret, CredentialStore, LegacyCredentialLocator, LegacyCredentialSource,
+        ConnectionMetadata, CredentialActivation, CredentialBundle, CredentialPortError,
+        CredentialSecret, CredentialStore,
     };
-    use zann_db::local::LocalSyncCheckpoint;
+    use zann_db::local::{LocalSyncCheckpoint, SyncCursorRepo};
 
     mod candidate_key;
     mod multi_storage;
@@ -1850,8 +1805,6 @@ mod tests {
         }
     }
 
-    struct EmptyLegacyCredentials;
-
     static CWD_LOCK: Mutex<()> = Mutex::new(());
     static TERMINAL_MUTATION_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -1860,15 +1813,6 @@ mod tests {
     impl Drop for CurrentDirGuard {
         fn drop(&mut self) {
             std::env::set_current_dir(&self.0).expect("restore adapter test working directory");
-        }
-    }
-
-    impl LegacyCredentialSource for EmptyLegacyCredentials {
-        fn get(
-            &self,
-            _locator: &LegacyCredentialLocator,
-        ) -> Result<Option<CredentialSecret>, CredentialPortError> {
-            Ok(None)
         }
     }
 
@@ -1913,11 +1857,7 @@ mod tests {
         let repository = ConfigRepository::new(paths.clone());
         let credentials = MemoryCredentials::default();
         repository
-            .initialize(
-                &ClientId::new("adapter-test").expect("client id"),
-                &credentials,
-                &EmptyLegacyCredentials,
-            )
+            .initialize(&credentials)
             .expect("initialize config");
 
         let master_key = Arc::new(SecretKey::from_bytes([7_u8; 32]));

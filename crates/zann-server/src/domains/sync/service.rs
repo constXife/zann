@@ -165,7 +165,6 @@ pub(crate) struct SyncPushResult {
     pub(crate) applied: Vec<String>,
     pub(crate) applied_changes: Vec<SyncAppliedChange>,
     pub(crate) conflicts: Vec<SyncPushConflict>,
-    pub(crate) new_cursor: String,
 }
 
 fn page_state<T>(
@@ -868,9 +867,6 @@ pub(crate) async fn sync_push(
             applied: Vec::new(),
             applied_changes: Vec::new(),
             conflicts,
-            // Deprecated wire field: a push proves no pull visibility. Zero
-            // forces legacy consumers to perform a full current snapshot.
-            new_cursor: encode_cursor(0),
         });
     }
 
@@ -883,9 +879,6 @@ pub(crate) async fn sync_push(
         applied,
         applied_changes,
         conflicts,
-        // Never expose a server head as a pull cursor. Intervening changes may
-        // exist that this request did not observe, even after a successful push.
-        new_cursor: encode_cursor(0),
     })
 }
 

@@ -79,7 +79,6 @@
 /crates/zann-ffi/ @constXife
 /crates/zann-flows/ @constXife
 /crates/zann-ui-core/ @constXife
-/tests/fixtures/client-config/ @constXife
 /docs/architecture/ @constXife
 /docs/adr/0001-shared-client-core.md @constXife
 /config/architecture-boundaries.json @constXife

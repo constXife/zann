@@ -19,7 +19,6 @@ impl ConfigRepository {
                 self.pending_credential_transaction_locked()?
             else {
                 let config = self.read_primary()?;
-                self.ensure_legacy_unchanged(&config)?;
                 return Ok(CredentialTransactionOutcome {
                     snapshot: ConfigSnapshot { config },
                     warnings: Vec::new(),
@@ -47,7 +46,6 @@ impl ConfigRepository {
             self.pending_credential_transaction_locked()?
         else {
             let config = self.read_primary()?;
-            self.ensure_legacy_unchanged(&config)?;
             return Ok(CredentialTransactionOutcome {
                 snapshot: ConfigSnapshot { config },
                 warnings: Vec::new(),
@@ -153,7 +151,6 @@ impl ConfigRepository {
             });
         }
         let config = self.read_primary()?;
-        self.ensure_legacy_unchanged(&config)?;
         Ok(CredentialTransactionOutcome {
             snapshot: ConfigSnapshot { config },
             warnings,
