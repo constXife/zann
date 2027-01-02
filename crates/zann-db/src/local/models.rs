@@ -120,14 +120,6 @@ pub struct LocalItem {
 }
 
 #[derive(Clone)]
-pub struct LocalSyncCursor {
-    pub storage_id: Uuid,
-    pub vault_id: Uuid,
-    pub cursor: Option<String>,
-    pub last_sync_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Clone)]
 pub struct LocalSyncCheckpoint {
     pub storage_id: Uuid,
     pub vault_id: Uuid,
@@ -226,18 +218,6 @@ impl std::fmt::Debug for LocalItem {
             .field("deleted", &self.deleted_at.is_some())
             .field("updated_at", &self.updated_at)
             .field("sync_status", &self.sync_status)
-            .finish()
-    }
-}
-
-impl std::fmt::Debug for LocalSyncCursor {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("LocalSyncCursor")
-            .field("storage_id", &self.storage_id)
-            .field("vault_id", &self.vault_id)
-            .field("cursor_bytes", &self.cursor.as_ref().map(String::len))
-            .field("last_sync_at", &self.last_sync_at)
             .finish()
     }
 }
@@ -402,17 +382,6 @@ impl sqlx_core::from_row::FromRow<'_, SqliteRow> for LocalItem {
             updated_at: row.try_get("updated_at")?,
             sync_status: SyncStatus::try_from(sync_status)
                 .map_err(|err| sqlx_core::Error::Decode(Box::new(err)))?,
-        })
-    }
-}
-
-impl sqlx_core::from_row::FromRow<'_, SqliteRow> for LocalSyncCursor {
-    fn from_row(row: &SqliteRow) -> Result<Self, sqlx_core::Error> {
-        Ok(Self {
-            storage_id: parse_uuid(row, "storage_id")?,
-            vault_id: parse_uuid(row, "vault_id")?,
-            cursor: row.try_get("cursor")?,
-            last_sync_at: row.try_get("last_sync_at")?,
         })
     }
 }

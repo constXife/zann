@@ -1,4 +1,4 @@
-use crate::local::{LocalSyncCheckpoint, LocalSyncCursor};
+use crate::local::LocalSyncCheckpoint;
 use crate::SqlitePool;
 
 pub struct SyncCursorRepo<'a> {
@@ -8,53 +8,6 @@ pub struct SyncCursorRepo<'a> {
 impl<'a> SyncCursorRepo<'a> {
     pub fn new(pool: &'a SqlitePool) -> Self {
         Self { pool }
-    }
-
-    pub async fn get(
-        &self,
-        storage_id: uuid::Uuid,
-        vault_id: uuid::Uuid,
-    ) -> Result<Option<LocalSyncCursor>, sqlx_core::Error> {
-        query_as!(
-            LocalSyncCursor,
-            r#"
-            SELECT
-                storage_id,
-                vault_id,
-                cursor,
-                last_sync_at as "last_sync_at"
-            FROM sync_cursors
-            WHERE storage_id = ?1 AND vault_id = ?2
-            "#,
-            storage_id,
-            vault_id
-        )
-        .fetch_optional(self.pool)
-        .await
-    }
-
-    /// Legacy cursor-only write. Updating a row deliberately clears `last_seq`
-    /// so it cannot leave a cursor paired with a stale server sequence.
-    pub async fn upsert(&self, cursor: &LocalSyncCursor) -> Result<(), sqlx_core::Error> {
-        query!(
-            r#"
-            INSERT INTO sync_cursors (
-                storage_id, vault_id, cursor, last_sync_at
-            )
-            VALUES (?1, ?2, ?3, ?4)
-            ON CONFLICT(storage_id, vault_id) DO UPDATE SET
-                cursor = excluded.cursor,
-                last_sync_at = excluded.last_sync_at,
-                last_seq = NULL
-            "#,
-            cursor.storage_id,
-            cursor.vault_id,
-            cursor.cursor.as_deref(),
-            cursor.last_sync_at
-        )
-        .execute(self.pool)
-        .await
-        .map(|_| ())
     }
 
     /// When any vault of the storage last finished a sync, `None` before the

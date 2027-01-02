@@ -181,49 +181,4 @@ impl LocalVault {
             .remove_storage_connection(&storage_id)
             .map_err(LocalError::from)
     }
-
-    /// Commits an already-authenticated legacy desktop session (live tokens
-    /// from the legacy config plus its existing local storage id) as a Config
-    /// v2 connection. Verifies the live server fingerprint and reads the
-    /// account identity with the supplied access token; no login call is
-    /// made and the master password is never required.
-    #[allow(clippy::too_many_arguments)]
-    pub fn import_legacy_account(
-        &self,
-        endpoint: String,
-        connection_name: String,
-        profile_name: String,
-        storage_id: Option<String>,
-        access_token: String,
-        refresh_token: String,
-        access_expires_at: Option<String>,
-    ) -> LocalResult<()> {
-        let client = self.app_client()?;
-        let access = CredentialSecret::new(access_token)
-            .map_err(|_| LocalError::InvalidArgument("access token".to_string()))?;
-        let refresh = CredentialSecret::new(refresh_token)
-            .map_err(|_| LocalError::InvalidArgument("refresh token".to_string()))?;
-        let expires_at = access_expires_at
-            .as_deref()
-            .map(chrono_datetime_from_rfc3339)
-            .transpose()
-            .map_err(|_| LocalError::InvalidArgument("access_expires_at".to_string()))?;
-        let request = LegacySessionImport::new(
-            endpoint,
-            connection_name,
-            profile_name,
-            storage_id,
-            access,
-            refresh,
-            expires_at,
-        );
-        let operation = SessionOperation::new(
-            std::time::Instant::now() + std::time::Duration::from_secs(2 * 60),
-        )
-        .0;
-        self.runtime
-            .block_on(client.import_legacy_session(request, operation))
-            .map(|_| ())
-            .map_err(LocalError::from)
-    }
 }

@@ -900,7 +900,7 @@ fn get_command_returns_payload() {
 }
 
 #[test]
-fn get_command_supports_legacy_secret_payload_shape() {
+fn get_command_rejects_legacy_secret_payload_shape() {
     let home_dir = tempdir().expect("tempdir");
     let mut server = Server::new();
     let _identity = support::mock_identity(&mut server);
@@ -946,8 +946,8 @@ fn get_command_supports_legacy_secret_payload_shape() {
             "vault-1",
         ])
         .assert()
-        .success()
-        .stdout(predicate::str::contains("secret"));
+        .failure()
+        .stderr(predicate::str::contains("unsupported payload format"));
 }
 
 #[test]
@@ -994,59 +994,6 @@ fn set_password_command_uses_secret_endpoint() {
         .stdout(predicate::str::contains(
             "Updated: alpha/one field 'password'",
         ));
-}
-
-#[test]
-fn list_command_supports_legacy_secret_payload_shape() {
-    let home_dir = tempdir().expect("tempdir");
-    let mut server = Server::new();
-    let _identity = support::mock_identity(&mut server);
-
-    let list_body = json!({
-        "items": [{
-            "id": "00000000-0000-0000-0000-000000000001",
-            "path": "/alpha/one",
-            "updated_at": "2024-01-01T00:00:00Z"
-        }]
-    });
-    server
-        .mock("GET", "/v1/vaults/vault-1/items")
-        .match_header("authorization", "Bearer token")
-        .with_status(200)
-        .with_body(list_body.to_string())
-        .create();
-
-    let item_body = json!({
-        "id": "00000000-0000-0000-0000-000000000001",
-        "path": "/alpha/one",
-        "payload": legacy_secret_payload("secret")
-    });
-    server
-        .mock(
-            "GET",
-            "/v1/vaults/vault-1/items/00000000-0000-0000-0000-000000000001",
-        )
-        .match_header("authorization", "Bearer token")
-        .with_status(200)
-        .with_body(item_body.to_string())
-        .create();
-
-    authenticated_cmd(home_dir.path())
-        .args([
-            "--addr",
-            &server.url(),
-            "--insecure",
-            "list",
-            "--vault",
-            "vault-1",
-            "--format",
-            "json",
-        ])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("/alpha/one"))
-        .stdout(predicate::str::contains("\"password\""))
-        .stdout(predicate::str::contains("secret"));
 }
 
 #[test]
@@ -1594,67 +1541,6 @@ fn render_command_renders_template() {
         "id": item_id,
         "path": "alpha/one",
         "payload": shared_payload("secret")
-    });
-    let item_path = format!("/v1/vaults/vault-1/items/{item_id}");
-    server
-        .mock("GET", item_path.as_str())
-        .match_header("authorization", "Bearer token")
-        .with_status(200)
-        .with_body(item_body.to_string())
-        .create();
-
-    let template_dir = tempdir().expect("tempdir");
-    let template_path = template_dir.path().join("template.txt");
-    fs::write(&template_path, "db={{ alpha/one#password }}").expect("template");
-
-    let out_path = template_dir.path().join("out.txt");
-
-    authenticated_cmd(home_dir.path())
-        .args([
-            "--addr",
-            &server.url(),
-            "--insecure",
-            "render",
-            "--vault",
-            "vault-1",
-            "--template",
-            template_path.to_str().expect("template"),
-            "--out",
-            out_path.to_str().expect("out"),
-        ])
-        .assert()
-        .success();
-
-    let contents = fs::read_to_string(out_path).expect("output");
-    assert_eq!(contents, "db=secret");
-}
-
-#[test]
-fn render_command_supports_legacy_secret_payload_shape() {
-    let home_dir = tempdir().expect("tempdir");
-    let mut server = Server::new();
-    let _identity = support::mock_identity(&mut server);
-    let item_id = "00000000-0000-0000-0000-000000000001";
-
-    let list_body = json!({
-        "items": [{
-            "id": item_id,
-            "path": "/alpha/one",
-            "updated_at": "2024-01-01T00:00:00Z"
-        }]
-    });
-    server
-        .mock("GET", "/v1/vaults/vault-1/items")
-        .match_query(Matcher::UrlEncoded("prefix".into(), "alpha/one".into()))
-        .match_header("authorization", "Bearer token")
-        .with_status(200)
-        .with_body(list_body.to_string())
-        .create();
-
-    let item_body = json!({
-        "id": item_id,
-        "path": "/alpha/one",
-        "payload": legacy_secret_payload("secret")
     });
     let item_path = format!("/v1/vaults/vault-1/items/{item_id}");
     server

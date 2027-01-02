@@ -6,8 +6,8 @@ use crate::SqliteSyncStoreFactory;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
 use zann_client::app::{
-    AccountKeyCheck, AppClient, ClientId, ClientPaths, ConfigIdentity, CredentialSecret,
-    LegacySessionImport, SessionClient, SessionOperation,
+    AccountKeyCheck, AppClient, ClientId, ClientPaths, ConfigIdentity, SessionClient,
+    SessionOperation,
 };
 use zann_client::config::{ConfigRepository, CredentialStore, LegacyCredentialSource};
 use zann_core::{ItemCounts as DomainItemCounts, ItemListParams, ItemsService};
@@ -392,14 +392,6 @@ impl LocalVault {
             root,
         }))
     }
-}
-
-fn chrono_datetime_from_rfc3339(
-    value: &str,
-) -> std::result::Result<chrono::DateTime<chrono::Utc>, String> {
-    chrono::DateTime::parse_from_rfc3339(value)
-        .map(|datetime| datetime.with_timezone(&chrono::Utc))
-        .map_err(|err| err.to_string())
 }
 
 fn unlock_error(err: UnlockError) -> LocalError {

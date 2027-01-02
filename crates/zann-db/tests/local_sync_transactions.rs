@@ -9,10 +9,10 @@ use zann_db::local::{
     CacheKeyFingerprintBind, CacheKeyFingerprintBinding, HistorySource, HistorySyncStatus,
     KeyWrapType, LocalItem, LocalItemExpectation, LocalItemHistory, LocalItemHistoryRepo,
     LocalItemProof, LocalItemRepo, LocalPendingChange, LocalPendingProof, LocalProjectionReadError,
-    LocalStorage, LocalStorageProof, LocalStorageRepo, LocalSyncCheckpoint, LocalSyncCursor,
-    LocalSyncError, LocalSyncRepo, LocalSyncScope, LocalVault, LocalVaultKeyBindError,
-    LocalVaultRepo, PendingChangeRepo, PullChange, PullPage, PushCommit, PushOutcome,
-    ResetProjection, SyncCursorRepo,
+    LocalStorage, LocalStorageProof, LocalStorageRepo, LocalSyncCheckpoint, LocalSyncError,
+    LocalSyncRepo, LocalSyncScope, LocalVault, LocalVaultKeyBindError, LocalVaultRepo,
+    PendingChangeRepo, PullChange, PullPage, PushCommit, PushOutcome, ResetProjection,
+    SyncCursorRepo,
 };
 use zann_db::{connect_sqlite_with_max, migrate_local, SqlitePool};
 
@@ -1257,7 +1257,7 @@ async fn push_writer_preflights_corrupt_pending_body_before_item_or_delete_cas()
 
 async fn cursor(pool: &SqlitePool, scope: LocalSyncScope) -> Option<String> {
     SyncCursorRepo::new(pool)
-        .get(scope.storage_id, scope.vault_id)
+        .get_checkpoint(scope.storage_id, scope.vault_id)
         .await
         .expect("read cursor")
         .and_then(|row| row.cursor)
@@ -3840,10 +3840,11 @@ async fn reset_requires_no_pending_then_deletes_clean_tombstone_and_preserves_ot
         .await
         .expect("insert other history");
     SyncCursorRepo::new(&fixture.pool)
-        .upsert(&LocalSyncCursor {
+        .upsert_checkpoint(&LocalSyncCheckpoint {
             storage_id: other_scope.storage_id,
             vault_id: other_scope.vault_id,
             cursor: Some("cursor-other".to_string()),
+            last_seq: Some(2),
             last_sync_at: Some(timestamp(2)),
         })
         .await

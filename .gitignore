@@ -11,9 +11,6 @@ tmp
 /docs/starlight/public/screenshots
 
 target
-/docs/api/dist
-
-/docs/api/bun.lockb
 .env
 .env.??????
 .env.highload

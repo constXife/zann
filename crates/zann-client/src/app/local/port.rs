@@ -267,17 +267,6 @@ pub trait LocalVaultService: Send + Sync {
     /// pending changes included, stays on this device. Returns the forgotten
     /// address, or `None` when no connection syncs this storage.
     fn forget_server(&self, storage_id: String) -> LocalResult<Option<String>>;
-    #[allow(clippy::too_many_arguments)]
-    fn import_legacy_account(
-        &self,
-        endpoint: String,
-        connection_name: String,
-        profile_name: String,
-        storage_id: Option<String>,
-        access_token: String,
-        refresh_token: String,
-        access_expires_at: Option<String>,
-    ) -> LocalResult<()>;
     /// The remote application facade bound to this vault's client root and
     /// sync store, so login, sync and logout share one composition.
     fn remote_client(&self) -> LocalResult<crate::app::AppClient>;

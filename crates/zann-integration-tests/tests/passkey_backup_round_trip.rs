@@ -67,8 +67,7 @@ fn payloads(core: &LocalVault) -> Vec<zann_core::EncryptedPayload> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn passkey_corpus_restores_plain_and_encrypted_then_asserts_on_an_independent_device() {
     let app = server_app::TestApp::new_with_smk().await;
-    let login = app
-        .register("passkey-corpus@example.test", "Test password 123!")
+    app.register("passkey-corpus@example.test", "Test password 123!")
         .await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -80,7 +79,7 @@ async fn passkey_corpus_restores_plain_and_encrypted_then_asserts_on_an_independ
     tokio::task::spawn_blocking(move || {
         let root = tempdir();
         let core = open(root.path());
-        connect(&core, &url, &login);
+        connect(&core, &url, "passkey-corpus@example.test");
         let fixtures: [(ExchangeFormat, &[u8]); 4] = [
             (
                 ExchangeFormat::Cxf,
@@ -138,7 +137,7 @@ async fn passkey_corpus_restores_plain_and_encrypted_then_asserts_on_an_independ
                 .unwrap();
             let restored = tempdir();
             let target = open(restored.path());
-            connect(&target, &url, &login);
+            connect(&target, &url, "passkey-corpus@example.test");
             let options = BackupImportOptions {
                 target_storage_id: target.current_storage_id(),
             };
@@ -171,7 +170,7 @@ async fn passkey_corpus_restores_plain_and_encrypted_then_asserts_on_an_independ
             assert!(target.verify().unwrap().problems.is_empty());
             let clean = tempdir();
             let pulled = open(clean.path());
-            connect(&pulled, &url, &login);
+            connect(&pulled, &url, "passkey-corpus@example.test");
             let actual = payloads(&pulled);
             assert_eq!(actual, expected);
             for payload in &actual {

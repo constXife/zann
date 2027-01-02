@@ -124,8 +124,7 @@ fn local_failure(error: zann_client::app::local::LocalError) -> ! {
 async fn full_native_account_flow_enrolls_opens_clean_device_and_recovers_without_server_e2ee_keys()
 {
     let app = server_app::TestApp::new_with_smk().await;
-    let login = app
-        .register("passkey@example.test", "Test password 123!")
+    app.register("passkey@example.test", "Test password 123!")
         .await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -144,7 +143,7 @@ async fn full_native_account_flow_enrolls_opens_clean_device_and_recovers_withou
         let source_root = tempdir();
         let source_credentials = Arc::new(Credentials::default());
         let source = open_with_credentials(source_root.path(), source_credentials.clone());
-        connect(&source, &url, &login);
+        connect(&source, &url, "passkey@example.test");
         account_replicas::create_note(&source, "passkey-account-sentinel");
         source.remote_sync(None, None).unwrap();
         let original = Arc::new(Provider::default());

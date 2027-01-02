@@ -6,7 +6,7 @@ use uuid::Uuid;
 use zann_core::{AuthMethod, EncryptedPayload, ItemsService, StorageKind, VaultKind};
 use zann_crypto::crypto::SecretKey;
 use zann_db::local::{
-    KeyWrapType, LocalItem, LocalItemRepo, LocalStorage, LocalStorageRepo, LocalSyncCursor,
+    KeyWrapType, LocalItem, LocalItemRepo, LocalStorage, LocalStorageRepo, LocalSyncCheckpoint,
     LocalVault, LocalVaultRepo, PendingChangeRepo, SyncCursorRepo,
 };
 use zann_db::{connect_sqlite_with_max, migrate_local, SqlitePool};
@@ -215,13 +215,14 @@ impl LocalClient {
     pub async fn pull_personal(&self, app: &TestApp, token: &str, vault_id: Uuid) -> PullOutcome {
         let cursor_repo = SyncCursorRepo::new(&self.pool);
         let cursor_row = cursor_repo
-            .get(self.storage_id, vault_id)
+            .get_checkpoint(self.storage_id, vault_id)
             .await
             .expect("cursor")
-            .unwrap_or(LocalSyncCursor {
+            .unwrap_or(LocalSyncCheckpoint {
                 storage_id: self.storage_id,
                 vault_id,
                 cursor: None,
+                last_seq: None,
                 last_sync_at: None,
             });
 
@@ -256,13 +257,14 @@ impl LocalClient {
             }
         }
 
-        let cursor = LocalSyncCursor {
+        let cursor = LocalSyncCheckpoint {
             storage_id: self.storage_id,
             vault_id,
             cursor: json["next_cursor"].as_str().map(|value| value.to_string()),
+            last_seq: None,
             last_sync_at: Some(Utc::now()),
         };
-        let _ = cursor_repo.upsert(&cursor).await;
+        let _ = cursor_repo.upsert_checkpoint(&cursor).await;
         PullOutcome {
             changes: change_count,
             applied,
@@ -319,13 +321,14 @@ impl LocalClient {
 
         let cursor_repo = SyncCursorRepo::new(&self.pool);
         let cursor_row = cursor_repo
-            .get(self.storage_id, vault_id)
+            .get_checkpoint(self.storage_id, vault_id)
             .await
             .expect("cursor")
-            .unwrap_or(LocalSyncCursor {
+            .unwrap_or(LocalSyncCheckpoint {
                 storage_id: self.storage_id,
                 vault_id,
                 cursor: None,
+                last_seq: None,
                 last_sync_at: None,
             });
 
@@ -359,13 +362,14 @@ impl LocalClient {
                 pull_applied += 1;
             }
         }
-        let cursor = LocalSyncCursor {
+        let cursor = LocalSyncCheckpoint {
             storage_id: self.storage_id,
             vault_id,
             cursor: json["next_cursor"].as_str().map(|value| value.to_string()),
+            last_seq: None,
             last_sync_at: Some(Utc::now()),
         };
-        let _ = cursor_repo.upsert(&cursor).await;
+        let _ = cursor_repo.upsert_checkpoint(&cursor).await;
         SyncOutcome {
             applied: applied_count,
             conflicts: conflict_count,

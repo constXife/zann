@@ -223,18 +223,6 @@ Browser pairing in Settings → Security shows a **Copy code** button and the
 remaining code lifetime. Copy uses the normal clipboard clear policy; the UI
 checks native code validity and refreshes consumed codes/connections automatically.
 
-## Connecting without a server
-
-`tools/mock-server` answers the endpoints a password login needs
-(`/v1/system/info`, `/v1/auth/prelogin`, `/v1/auth/register`, `/v1/auth/login`,
-`/v1/vaults/personal/status`), which is enough to walk the connect screen end to
-end. It does not implement sync, so the pull after unlocking and every
-automatic sync after it fail — the vault still opens and reports it.
-
-```bash
-cargo run --manifest-path ../../tools/mock-server/Cargo.toml   # 127.0.0.1:18081
-```
-
 ## Renderer
 
 The app renders through `wgpu`, the same way the system COSMIC apps do, so it

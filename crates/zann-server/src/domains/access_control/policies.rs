@@ -32,7 +32,6 @@ pub enum Effect {
 #[derive(Debug, Clone)]
 pub struct PolicySet {
     rules: Vec<PolicyRule>,
-    default_allow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,21 +42,9 @@ pub enum PolicyDecision {
 }
 
 impl PolicySet {
-    #[allow(dead_code)]
-    #[must_use]
-    pub fn allow_all() -> Self {
-        Self {
-            rules: Vec::new(),
-            default_allow: true,
-        }
-    }
-
     #[must_use]
     pub fn from_rules(rules: Vec<PolicyRule>) -> Self {
-        Self {
-            rules,
-            default_allow: false,
-        }
+        Self { rules }
     }
 
     #[must_use]
@@ -88,7 +75,7 @@ impl PolicySet {
             }
         }
 
-        if any_allow || self.default_allow {
+        if any_allow {
             return PolicyDecision::Allow;
         }
 
@@ -175,16 +162,6 @@ mod tests {
         let identity = test_identity();
         let policies = PolicySet::from_rules(Vec::new());
         assert!(!policies.is_allowed(&identity, "read", "vault/abc"));
-    }
-
-    #[test]
-    fn allow_all_policy_set_allows() {
-        let identity = test_identity();
-        let policies = PolicySet::allow_all();
-        assert_eq!(
-            policies.evaluate(&identity, "read", "vault/abc"),
-            PolicyDecision::Allow
-        );
     }
 
     #[test]

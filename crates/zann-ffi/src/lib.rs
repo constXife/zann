@@ -405,29 +405,6 @@ impl CoreFacade {
     pub fn remote_session(&self) -> CoreResult<Arc<RemoteSession>> {
         RemoteSession::new(self.inner.remote_client()?).map(Arc::new)
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn import_legacy_account(
-        &self,
-        endpoint: String,
-        connection_name: String,
-        profile_name: String,
-        storage_id: Option<String>,
-        access_token: String,
-        refresh_token: String,
-        access_expires_at: Option<String>,
-    ) -> CoreResult<()> {
-        self.inner
-            .import_legacy_account(
-                endpoint,
-                connection_name,
-                profile_name,
-                storage_id,
-                access_token,
-                refresh_token,
-                access_expires_at,
-            )
-            .map_err(Into::into)
-    }
 }
 
 impl CoreFacade {
