@@ -20,29 +20,19 @@ use std::sync::Arc;
 use cosmic::iced::futures::channel::oneshot;
 use zann_client_sqlite::SqliteFileLocation;
 
-const LOCAL_DB_FILENAME: &str = "local.sqlite";
-
 /// A database selected by the composition root.
 ///
-/// Native filesystem paths remain [`PathBuf`]s all the way to SQLx. The URI
-/// variant exists only for the public compatibility input `ZANN_DB_URL` and
-/// callers that explicitly pass a `sqlite:` URI.
+/// Native filesystem paths remain [`PathBuf`]s all the way to SQLx; explicit
+/// `sqlite:` URIs are accepted for callers that pass one at startup.
 #[derive(Clone, Debug)]
 pub struct DatabaseLocation {
     file: Arc<SqliteFileLocation>,
 }
 
 impl DatabaseLocation {
-    /// Resolves `ZANN_DB_URL`, then `~/.zann/local.sqlite`, exactly once for a
-    /// session. Non-UTF-8 environment values are preserved as filesystem paths.
-    pub fn resolve_default() -> Result<Self, String> {
-        match std::env::var_os("ZANN_DB_URL") {
-            Some(value) => Self::from_os_input(value),
-            None => Self::try_from(local_root().join(LOCAL_DB_FILENAME)),
-        }
-    }
-
-    fn from_os_input(value: OsString) -> Result<Self, String> {
+    /// Parses an OS-native path or `sqlite:` URI selected by the composition
+    /// root, preserving non-UTF-8 filesystem paths.
+    pub fn from_os_input(value: OsString) -> Result<Self, String> {
         match value.into_string() {
             Ok(value) => Self::try_from(value),
             Err(value) => Self::try_from(PathBuf::from(value)),
@@ -90,12 +80,6 @@ impl TryFrom<String> for DatabaseLocation {
             Self::try_from(PathBuf::from(value))
         }
     }
-}
-
-fn local_root() -> PathBuf {
-    dirs::home_dir()
-        .map(|home| home.join(".zann"))
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[derive(Clone)]
@@ -204,6 +188,8 @@ mod tests {
             ["connect_sqlite_", "path_with_max"].concat(),
             ["connect_sqlite_", "with_max"].concat(),
             ["strip_prefix(\"sqlite", "://\")"].concat(),
+            ["dirs", "::"].concat(),
+            ["ZANN_DB_", "URL"].concat(),
         ];
         for (name, source) in [
             ("backend/mod.rs", include_str!("mod.rs")),

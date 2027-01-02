@@ -20,6 +20,9 @@ pub use recovery::*;
 /// Maximum age of automatic local snapshots at native lifecycle opportunities.
 pub const AUTO_SNAPSHOT_MAX_AGE_HOURS: u32 = 24;
 
+/// Pure client path derivation for native composition roots.
+pub use crate::config::ClientPaths;
+
 /// Cancellation/deadline controls accepted by the local item-read port.
 pub use crate::session::{SessionCancellationHandle, SessionOperation};
 

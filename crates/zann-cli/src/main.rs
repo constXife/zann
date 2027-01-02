@@ -31,7 +31,11 @@ async fn main() -> anyhow::Result<()> {
     }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .ok_or_else(|| anyhow::anyhow!("home directory is not set"))?;
-    let mut state = CliState::open(std::path::PathBuf::from(home).join(".zann"))?;
+    let mut state = CliState::open(
+        zann_client::config::ClientPaths::under_home(home)
+            .root()
+            .to_path_buf(),
+    )?;
     let addr_arg = cli.addr.or_else(|| std::env::var(SERVER_URL_ENV).ok());
     let token_arg = cli
         .token_file

@@ -44,13 +44,6 @@
     "zann-browser": ["zann-daemon", "zann-client-sqlite", "zann-db", "zann-keystore", "zann-ffi", "reqwest", "tokio", "keyring", "keyring-core", "apple-native-keyring-store", "windows-native-keyring-store", "zbus-secret-service-keyring-store", "sqlx-core", "sqlx-sqlite"]
   },
   "exceptions": {
-    "MIG-005": {
-      "owner": "@constXife",
-      "tracking": "ADR-0001 phase 2",
-      "grandfathered": true,
-      "review_on": "2027-02-15",
-      "removal_condition": "COSMIC receives an explicit client root without the shell-local legacy default-root fallback"
-    },
     "MIG-006": {
       "owner": "@constXife",
       "tracking": "ADR-0001 phase 6 remaining native flows",
@@ -281,11 +274,11 @@
     },
     {
       "name": "cosmic-config-ownership",
-      "exception_ids": ["MIG-005"],
+      "exception_ids": [],
       "pattern": "struct (CliConfig|CliContext|TokenEntry)|CONFIG_FILENAME|[.]join[(]\"[.]zann\"|\"config[.]json\"",
       "roots": ["apps/cosmic/src"],
-      "max_matches": 1,
-      "allowed_files": ["apps/cosmic/src/backend/mod.rs"]
+      "max_matches": 0,
+      "allowed_files": []
     },
     {
       "name": "client-sqlite-config-ownership",
